@@ -28,27 +28,27 @@ function getOfferStatusBadge(
     booking.status === "tutor_marked_done" ||
     payment?.status === "paid"
   ) {
-    return { label: "Sudah Dibayar", variant: "solid" };
+    return { label: "Paid & Confirmed", variant: "solid" };
   }
   if (booking.status === "declined") {
-    return { label: "Tawaran Ditolak", variant: "muted" };
+    return { label: "Offer Declined", variant: "muted" };
   }
   if (booking.status === "accepted") {
     if (payment?.status === "pending_verification") {
       return {
-        label: "Menunggu Verifikasi Admin",
+        label: "Awaiting Admin Verification",
         variant: "outline",
       };
     }
     if (payment?.status === "rejected") {
       return {
-        label: "Bukti Ditolak — Unggah Ulang",
+        label: "Receipt Rejected: Re-upload",
         variant: "outline",
       };
     }
-    return { label: "Diterima — Siap Dibayar", variant: "outline" };
+    return { label: "Accepted: Ready to Pay", variant: "outline" };
   }
-  return { label: "Menunggu Konfirmasi Mahasiswa", variant: "default" };
+  return { label: "Awaiting Student Response", variant: "default" };
 }
 
 export function OfferCard({
@@ -71,7 +71,7 @@ export function OfferCard({
     setError(null);
     const res = await onAccept(booking.id);
     if (!res.ok) {
-      setError(res.error ?? "Gagal menerima tawaran.");
+      setError(res.error ?? "Failed to accept session offer.");
     }
     setBusy(false);
   };
@@ -82,56 +82,56 @@ export function OfferCard({
     setError(null);
     const res = await onDecline(booking.id);
     if (!res.ok) {
-      setError(res.error ?? "Gagal menolak tawaran.");
+      setError(res.error ?? "Failed to decline session offer.");
     }
     setBusy(false);
   };
 
   return (
-    <div className="my-1 rounded-lg border-2 border-neutral-300 bg-white p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-neutral-200 pb-2.5">
+    <div className="my-1.5 rounded-2xl border border-[#8EB4CE] bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E3EAEE] pb-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-            Tawaran Sesi Tutor • {tutorName}
-          </p>
-          <h3 className="text-sm font-semibold text-neutral-900">
-            {course?.name ?? booking.courseId} — {booking.topic}
+          <h3 className="text-sm font-semibold text-[#263238]">
+            {course?.name ?? booking.courseId}: {booking.topic}
           </h3>
+          <p className="text-xs text-[#4A5960]">
+            Session Offer by {tutorName}
+          </p>
         </div>
         <Badge variant={badge.variant}>{badge.label}</Badge>
       </div>
 
-      <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+      <dl className="mt-3 grid gap-2.5 text-xs sm:grid-cols-2">
         <div>
-          <dt className="text-neutral-500">Jadwal (WIB)</dt>
-          <dd className="font-medium text-neutral-900">
+          <dt className="text-[#4A5960]">Schedule (WIB)</dt>
+          <dd className="font-medium text-[#263238]">
             {formatWibDateTime(booking.startAt)}
           </dd>
         </div>
         <div>
-          <dt className="text-neutral-500">Durasi &amp; Mode</dt>
-          <dd className="font-medium text-neutral-900">
-            {booking.durationMinutes} menit •{" "}
+          <dt className="text-[#4A5960]">Duration &amp; Mode</dt>
+          <dd className="font-medium text-[#263238]">
+            {booking.durationMinutes} min ·{" "}
             {booking.meetingMode === "offline_its"
-              ? "Tatap Muka (Kampus ITS)"
+              ? "In-Person (ITS Campus)"
               : "Online"}
           </dd>
         </div>
         <div>
-          <dt className="text-neutral-500">Total Biaya</dt>
-          <dd className="text-sm font-bold text-neutral-900">
+          <dt className="text-[#4A5960]">Session Total</dt>
+          <dd className="text-sm font-bold text-[#263238] tabular-nums">
             {formatIdr(booking.price)}
           </dd>
         </div>
         <div>
-          <dt className="text-neutral-500">ID Booking</dt>
-          <dd className="font-mono text-neutral-700">{booking.id}</dd>
+          <dt className="text-[#4A5960]">Booking ID</dt>
+          <dd className="font-mono text-[#4A5960]">{booking.id}</dd>
         </div>
       </dl>
 
       {booking.brief ? (
-        <p className="mt-2.5 rounded bg-neutral-50 px-2.5 py-2 text-xs text-neutral-700">
-          Catatan: {booking.brief}
+        <p className="mt-3 rounded-xl bg-[#F5F9FC] px-3 py-2 text-xs text-[#263238]">
+          Notes: {booking.brief}
         </p>
       ) : null}
 
@@ -141,7 +141,7 @@ export function OfferCard({
         </Notice>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-3">
+      <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t border-[#E3EAEE] pt-3">
         {booking.status === "offered" ? (
           isLearner ? (
             <>
@@ -151,7 +151,7 @@ export function OfferCard({
                 onClick={handleAccept}
                 disabled={busy}
               >
-                Terima Tawaran
+                Accept Offer
               </Button>
               <Button
                 size="sm"
@@ -159,12 +159,12 @@ export function OfferCard({
                 onClick={handleDecline}
                 disabled={busy}
               >
-                Tolak Tawaran
+                Decline
               </Button>
             </>
           ) : (
-            <p className="text-xs text-neutral-600">
-              Menunggu mahasiswa menerima atau menolak tawaran sesi ini.
+            <p className="text-xs text-[#4A5960]">
+              Waiting for the student to accept or decline this session offer.
             </p>
           )
         ) : null}
@@ -176,17 +176,17 @@ export function OfferCard({
               className={buttonClasses({ size: "sm" })}
             >
               {payment?.status === "pending_verification"
-                ? "Lihat Status Verifikasi Pembayaran"
+                ? "View Verification Status"
                 : payment?.status === "rejected"
-                  ? "Unggah Ulang Bukti QRIS"
-                  : "Lanjut ke Pembayaran"}
+                  ? "Re-upload QRIS Receipt"
+                  : "Proceed to QRIS Checkout"}
             </Link>
           ) : (
-            <p className="text-xs text-neutral-600">
-              Tawaran diterima mahasiswa.{" "}
+            <p className="text-xs text-[#4A5960]">
+              Offer accepted by student.{" "}
               {payment?.status === "pending_verification"
-                ? "Bukti pembayaran sedang menunggu verifikasi admin."
-                : "Menunggu mahasiswa menyelesaikan pembayaran."}
+                ? "Transfer receipt is awaiting admin verification."
+                : "Waiting for the student to complete payment."}
             </p>
           )
         ) : null}
@@ -196,20 +196,20 @@ export function OfferCard({
         booking.status === "completed" ? (
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-medium text-[#285B7B]">
-              Pembayaran terverifikasi.
+              Escrow payment verified.
             </span>
             <Link
               href={`/sesi/${booking.id}`}
-              className="text-xs font-semibold text-[#3979A5] underline underline-offset-4"
+              className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
             >
-              Buka Detail Sesi
+              Open Session Room
             </Link>
           </div>
         ) : null}
 
         {booking.status === "declined" ? (
-          <p className="text-xs text-neutral-500">
-            Tawaran ditolak dan tidak dapat dilanjutkan ke pembayaran.
+          <p className="text-xs text-[#4A5960]">
+            This offer was declined and cannot proceed to checkout.
           </p>
         ) : null}
       </div>

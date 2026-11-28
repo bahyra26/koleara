@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, type MutationCtx } from "./_generated/server";
-import { isAdminRequestAuthorized } from "./lib/auth";
+import { isAdminRequestAuthorized, isDemoFallbackAllowed } from "./lib/auth";
 
 const SEED_BASE_TIME = Date.parse("2026-11-24T14:00:00+07:00");
 
@@ -356,20 +356,40 @@ async function clearAllTables(ctx: MutationCtx): Promise<void> {
   }
 }
 
-async function insertInitialSeedData(ctx: MutationCtx): Promise<void> {
-  for (const user of INITIAL_USERS) {
-    const exists = await ctx.db
-      .query("users")
-      .withIndex("by_appId", (q) => q.eq("appId", user.appId))
-      .first();
-    if (!exists) await ctx.db.insert("users", user);
-  }
+async function insertCatalogSeedData(ctx: MutationCtx): Promise<void> {
   for (const course of INITIAL_COURSES) {
     const exists = await ctx.db
       .query("courses")
       .withIndex("by_appId", (q) => q.eq("appId", course.appId))
       .first();
     if (!exists) await ctx.db.insert("courses", course);
+  }
+
+  const existingConfig = await ctx.db
+    .query("paymentConfigs")
+    .withIndex("by_key", (q) => q.eq("key", "default"))
+    .first();
+  if (!existingConfig) {
+    await ctx.db.insert("paymentConfigs", {
+      key: "default",
+      mode: "static_qris",
+      merchantName: "KOLEARA ITS",
+      qrisImageUrl: "/qris-koleara.svg",
+      instructions:
+        "Scan QRIS KOLEARA with your e-wallet or mobile banking app for the exact amount, then upload your transfer receipt for admin verification.",
+      updatedAt: SEED_BASE_TIME,
+    });
+  }
+}
+
+async function insertInitialSeedData(ctx: MutationCtx): Promise<void> {
+  await insertCatalogSeedData(ctx);
+  for (const user of INITIAL_USERS) {
+    const exists = await ctx.db
+      .query("users")
+      .withIndex("by_appId", (q) => q.eq("appId", user.appId))
+      .first();
+    if (!exists) await ctx.db.insert("users", user);
   }
   for (const tutor of INITIAL_TUTORS) {
     const exists = await ctx.db
@@ -398,22 +418,6 @@ async function insertInitialSeedData(ctx: MutationCtx): Promise<void> {
       .withIndex("by_appId", (q) => q.eq("appId", msg.appId))
       .first();
     if (!exists) await ctx.db.insert("messages", msg);
-  }
-
-  const existingConfig = await ctx.db
-    .query("paymentConfigs")
-    .withIndex("by_key", (q) => q.eq("key", "default"))
-    .first();
-  if (!existingConfig) {
-    await ctx.db.insert("paymentConfigs", {
-      key: "default",
-      mode: "static_qris",
-      merchantName: "KOLEARA ITS",
-      qrisImageUrl: "/qris-koleara.svg",
-      instructions:
-        "Scan QRIS KOLEARA with your e-wallet or mobile banking app for the exact amount, then upload your transfer receipt for admin verification.",
-      updatedAt: SEED_BASE_TIME,
-    });
   }
 }
 
@@ -449,7 +453,11 @@ export const ensureSeeded = mutation({
       return { seeded: false };
     }
 
-    await insertInitialSeedData(ctx);
+    if (isDemoFallbackAllowed()) {
+      await insertInitialSeedData(ctx);
+    } else {
+      await insertCatalogSeedData(ctx);
+    }
     return { seeded: true };
   },
 });

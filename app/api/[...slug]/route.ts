@@ -11,54 +11,64 @@ import {
   tutorService,
 } from "@/lib/mock";
 
-const CONVEX_URL =
-  process.env.NEXT_PUBLIC_CONVEX_URL ?? "http://127.0.0.1:3210";
+function getConvexUrl(): string {
+  return process.env.NEXT_PUBLIC_CONVEX_URL ?? "http://127.0.0.1:3210";
+}
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 
-let seedEnsured = false;
-let seedInFlight: Promise<void> | null = null;
-
-async function ensureConvexSeededOnce(): Promise<void> {
-  if (seedEnsured) return;
-  if (!seedInFlight) {
-    seedInFlight = fetch(`${CONVEX_URL}/api/mutation`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        path: "seed:ensureSeeded",
-        args: {},
-        format: "json",
-      }),
-    })
-      .then((res) => {
-        if (res.ok) seedEnsured = true;
-      })
-      .catch(() => {
-        // Offline / fallback mode handled by caller
-      })
-      .finally(() => {
-        seedInFlight = null;
-      });
+class ConvexUnavailableError extends Error {
+  constructor() {
+    super("Convex backend is unavailable in production.");
   }
-  await seedInFlight;
+}
+
+function isMockApiFallbackAllowed(): boolean {
+  if (process.env.KOLEARA_ALLOW_DEMO_OTP?.trim().toLowerCase() === "true") {
+    return true;
+  }
+  if (process.env.KOLEARA_ALLOW_MOCK_FALLBACK?.trim().toLowerCase() === "true") {
+    return true;
+  }
+  return process.env.NODE_ENV !== "production";
+}
+
+type RouteHandler = (
+  request: Request,
+  context: { params: Promise<{ slug: string[] }> }
+) => Promise<Response>;
+
+function withBackendGuard(handler: RouteHandler): RouteHandler {
+  return async (request, context) => {
+    if (!process.env.NEXT_PUBLIC_CONVEX_URL?.trim() && !isMockApiFallbackAllowed()) {
+      return jsonError(
+        "NEXT_PUBLIC_CONVEX_URL is required in production.",
+        503,
+        "BACKEND_UNAVAILABLE"
+      );
+    }
+    try {
+      return await handler(request, context);
+    } catch (error) {
+      if (error instanceof ConvexUnavailableError) {
+        return jsonError(
+          "Convex backend is currently unreachable.",
+          503,
+          "BACKEND_UNAVAILABLE"
+        );
+      }
+      throw error;
+    }
+  };
 }
 
 async function callConvex(
   kind: "query" | "mutation" | "action",
   fnPath: string,
   args: Record<string, unknown>,
-  options?: { skipEnsureSeed?: boolean }
+  options?: { allowProbeFailure?: boolean }
 ): Promise<{ ok: true; value: unknown } | { ok: false }> {
   try {
-    if (
-      !options?.skipEnsureSeed &&
-      fnPath !== "seed:ensureSeeded" &&
-      fnPath !== "seed:resetDemoData"
-    ) {
-      await ensureConvexSeededOnce();
-    }
-
-    const res = await fetch(`${CONVEX_URL}/api/${kind}`, {
+    const res = await fetch(`${getConvexUrl()}/api/${kind}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -78,10 +88,14 @@ async function callConvex(
         value: (payload as Record<string, unknown>).value ?? null,
       };
     }
-    return { ok: false };
   } catch {
-    return { ok: false };
+    // Handled below according to environment policy
   }
+
+  if (!options?.allowProbeFailure && !isMockApiFallbackAllowed()) {
+    throw new ConvexUnavailableError();
+  }
+  return { ok: false };
 }
 
 type BodyParseResult =
@@ -307,9 +321,13 @@ function statusFromServiceCode(
     case "ALREADY_DECLINED":
     case "ALREADY_PAID":
     case "ALREADY_SUBMITTED":
+    case "DUPLICATE_PROOF_FILE":
+    case "SESSION_NOT_STARTED":
     case "NOT_ACCEPTED":
     case "INVALID_STATE":
       return 409;
+    case "FILE_TOO_LARGE":
+      return 413;
     case "RATE_LIMITED":
     case "OTP_LOCKED":
       return 429;
@@ -325,6 +343,8 @@ function statusFromServiceCode(
     case "OTP_EXPIRED":
     case "OTP_NOT_FOUND":
     case "INVALID_INPUT":
+    case "INVALID_FILE_TYPE":
+    case "FILE_NOT_FOUND":
     case "INVALID_EMAIL":
     case "INVALID_OTP":
     case "INVALID_NAME":
@@ -351,7 +371,7 @@ function computeLocalPilotMetrics() {
 // ============================================================================
 // GET HANDLERS
 // ============================================================================
-export async function GET(
+export const GET = withBackendGuard(async function handleGet(
   request: Request,
   context: { params: Promise<{ slug: string[] }> }
 ) {
@@ -365,9 +385,9 @@ export async function GET(
       "query",
       "tutors:listCourses",
       {},
-      { skipEnsureSeed: true }
+      { allowProbeFailure: true }
     );
-    return jsonSuccess("Layanan KOLEARA API aktif.", {
+    return jsonSuccess("KOLEARA API service is online.", {
       status: "ok",
       engine: probe.ok ? "convex" : "mock-fallback",
       timestamp: new Date().toISOString(),
@@ -1069,13 +1089,13 @@ export async function GET(
     );
   }
 
-  return jsonError(`Endpoint GET /api/${path} tidak ditemukan.`, 404);
-}
+  return jsonError(`Endpoint GET /api/${path} not found.`, 404);
+});
 
 // ============================================================================
 // POST HANDLERS
 // ============================================================================
-export async function POST(
+export const POST = withBackendGuard(async function handlePost(
   request: Request,
   context: { params: Promise<{ slug: string[] }> }
 ) {
@@ -1570,7 +1590,6 @@ export async function POST(
     const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
-    seedEnsured = false;
     const convexRes = await callConvex("mutation", "seed:resetDemoData", {
       ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
       ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
@@ -1581,16 +1600,12 @@ export async function POST(
       convexRes.value !== null &&
       (convexRes.value as { reset?: boolean }).reset === false
     ) {
-      return jsonError("Kunci admin tidak valid.", 401, "UNAUTHORIZED");
-    }
-    if (convexRes.ok) {
-      seedEnsured = true;
+      return jsonError("Invalid administrator key.", 401, "UNAUTHORIZED");
     }
     authService.resetDemo();
-    return jsonSuccess(
-      "Seluruh data demo berhasil direset ke kondisi awal.",
-      { reset: true }
-    );
+    return jsonSuccess("Demo data reset to initial seed state.", {
+      reset: true,
+    });
   }
 
   // 10. POST /api/bookings/request (Brief F6: Session Request + Pre-Session Brief)
@@ -1833,13 +1848,13 @@ export async function POST(
     return jsonSuccess("Pencairan honor berhasil dicatat.", res.data, 201);
   }
 
-  return jsonError(`Endpoint POST /api/${path} tidak ditemukan.`, 404);
-}
+  return jsonError(`Endpoint POST /api/${path} not found.`, 404);
+});
 
 // ============================================================================
 // PATCH HANDLERS
 // ============================================================================
-export async function PATCH(
+export const PATCH = withBackendGuard(async function handlePatch(
   request: Request,
   context: { params: Promise<{ slug: string[] }> }
 ) {
@@ -2423,13 +2438,13 @@ export async function PATCH(
     return jsonSuccess("Konfigurasi QRIS / pembayaran berhasil diperbarui.", res.data);
   }
 
-  return jsonError(`Endpoint PATCH /api/${path} tidak ditemukan.`, 404);
-}
+  return jsonError(`Endpoint PATCH /api/${path} not found.`, 404);
+});
 
 // ============================================================================
 // DELETE HANDLERS
 // ============================================================================
-export async function DELETE(
+export const DELETE = withBackendGuard(async function handleDelete(
   request: Request,
   context: { params: Promise<{ slug: string[] }> }
 ) {
@@ -2476,5 +2491,5 @@ export async function DELETE(
     );
   }
 
-  return jsonError(`Endpoint DELETE /api/${path} tidak ditemukan.`, 404);
-}
+  return jsonError(`Endpoint DELETE /api/${path} not found.`, 404);
+});

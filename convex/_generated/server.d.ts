@@ -30,6 +30,12 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
+  readonly BREVO_API_KEY: string | undefined;
+  readonly BREVO_SENDER_EMAIL: string | undefined;
+  readonly BREVO_SENDER_NAME: string | undefined;
+  readonly GMAIL_APP_PASSWORD: string | undefined;
+  readonly GMAIL_FROM_NAME: string | undefined;
+  readonly GMAIL_USER: string | undefined;
   readonly KOLEARA_ADMIN_KEY: string | undefined;
   readonly KOLEARA_ALLOW_DEMO_OTP: string | undefined;
   readonly KOLEARA_APP_URL: string | undefined;

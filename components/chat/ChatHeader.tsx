@@ -12,16 +12,16 @@ type ChatHeaderProps = {
 
 export function ChatHeader({ learner, tutor, isLearner }: ChatHeaderProps) {
   const peerName = isLearner ? tutor.name : learner.name;
-  const peerRole = isLearner ? "Tutor ITS" : "Mahasiswa ITS";
+  const peerRole = isLearner ? "ITS Tutor" : "ITS Student";
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E3EAEE] bg-white px-4 py-3.5">
       <div className="flex items-center gap-3">
         <Link
           href="/chat"
-          className="rounded border border-neutral-300 px-2 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100 md:hidden"
+          className="inline-flex min-h-11 items-center rounded-xl border border-[#7A8E9B] px-3 text-xs font-semibold text-[#263238] hover:bg-[#F5F9FC] md:hidden"
         >
-          &larr; Daftar
+          Threads
         </Link>
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -30,17 +30,17 @@ export function ChatHeader({ learner, tutor, isLearner }: ChatHeaderProps) {
             </h2>
             <Badge variant="muted">{peerRole}</Badge>
           </div>
-          <p className="text-xs text-[#5B686D]">
-            {tutor.department} ITS • Percakapan real-time
+          <p className="text-xs text-[#4A5960]">
+            {tutor.department} ITS · Real-time chat
           </p>
         </div>
       </div>
 
       <Link
         href={`/tutor/${tutor.id}`}
-        className="text-xs font-medium text-[#3979A5] underline underline-offset-4 hover:text-[#285B7B]"
+        className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-[#285B7B] underline underline-offset-4 hover:text-[#1E4761]"
       >
-        Lihat Profil Tutor
+        View Tutor Profile
       </Link>
     </div>
   );

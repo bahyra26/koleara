@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "KOLEARA — Peer Tutoring for ITS Students",
+  title: "KOLEARA | Peer Tutoring for ITS Students",
   description:
     "Find verified senior ITS tutors, share knowledge, and grow together.",
 };

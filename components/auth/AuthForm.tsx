@@ -134,14 +134,16 @@ function AuthFormContent({
 
   if (user) {
     return (
-      <div className="mx-auto max-w-md space-y-4 py-4">
-        <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
-          <div className="space-y-1">
-            <Badge variant="outline">Active ITS Session</Badge>
-            <h1 className="text-xl font-semibold text-[#263238]">
-              Signed in as {user.name}
-            </h1>
-            <p className="text-sm text-[#5B686D]">
+      <div className="mx-auto max-w-md space-y-4 py-6">
+        <Card className="space-y-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="text-xl font-semibold text-[#263238]">
+                Signed in as {user.name}
+              </h1>
+              <Badge variant="default">Active Session</Badge>
+            </div>
+            <p className="text-sm text-[#4A5960]">
               {user.email} (
               {user.role === "admin"
                 ? "Admin"
@@ -151,9 +153,9 @@ function AuthFormContent({
               )
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             <Button onClick={() => router.push(returnPath)}>
-              Continue ({returnPath})
+              Continue to App
             </Button>
             <Button
               variant="outline"
@@ -170,19 +172,18 @@ function AuthFormContent({
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-4 py-4">
-      <Card className="space-y-5 rounded-[24px] border-[#CBD6DE] p-6">
-        <div className="space-y-1">
-          <Badge variant="outline">ITS Student Verification</Badge>
-          <h1 className="text-xl font-semibold text-[#263238]">
+    <div className="mx-auto max-w-md space-y-4 py-6">
+      <Card className="space-y-5">
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-semibold text-[#263238]">
             {mode === "login"
               ? "Sign in to KOLEARA"
               : "Create ITS Student Account"}
           </h1>
-          <p className="text-sm text-[#5B686D]">
+          <p className="text-sm text-[#4A5960]">
             {mode === "login"
-              ? "Enter your ITS student email to receive a 6-digit OTP code."
-              : "Use your official 10-digit NRP @student.its.ac.id email to verify your student status."}
+              ? "Enter your ITS student email to receive a 6-digit verification code."
+              : "Verify with your official 10-digit NRP @student.its.ac.id address."}
           </p>
         </div>
 
@@ -202,7 +203,7 @@ function AuthFormContent({
                 }}
                 error={
                   name.length > 0 && !nameValid
-                    ? `Full name must be 2–${MAX_NAME_LENGTH} characters.`
+                    ? `Full name must be between 2 and ${MAX_NAME_LENGTH} characters.`
                     : undefined
                 }
                 required

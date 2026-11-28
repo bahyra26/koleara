@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Input } from "@/components/ui/Input";
+import { Input, Select } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
 import { useAuth } from "@/features/auth/useAuth";
 import { useCourses } from "@/features/tutors/useTutors";
@@ -22,13 +22,13 @@ type EditableSlot = {
 };
 
 const DAY_LABELS = [
-  "Minggu",
-  "Senin",
-  "Selasa",
-  "Rabu",
-  "Kamis",
-  "Jumat",
-  "Sabtu",
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
 ];
 
 export default function TutorDashboardPage() {
@@ -71,8 +71,12 @@ export default function TutorDashboardPage() {
   const upsertPayoutAccount = useMutation(api.auth.upsertMyPayoutAccount);
   const upsertSlots = useMutation(api.tutors.upsertTutorAvailabilitySlots);
 
-  const [meetingDrafts, setMeetingDrafts] = useState<Record<string, string>>({});
-  const [declineDrafts, setDeclineDrafts] = useState<Record<string, string>>({});
+  const [meetingDrafts, setMeetingDrafts] = useState<Record<string, string>>(
+    {}
+  );
+  const [declineDrafts, setDeclineDrafts] = useState<Record<string, string>>(
+    {}
+  );
 
   const [bankOrWalletOverride, setBankOrWallet] = useState<string | null>(null);
   const [accountNameOverride, setAccountName] = useState<string | null>(null);
@@ -135,28 +139,28 @@ export default function TutorDashboardPage() {
 
   if (!hydrated) {
     return (
-      <div className="py-12 text-center text-sm text-[#5B686D]">
-        Memuat Dashboard Tutor...
-      </div>
+      <Card>
+        <p className="text-sm text-[#4A5960]">Loading Tutor Dashboard...</p>
+      </Card>
     );
   }
 
   if (!user || !sessionToken) {
     return (
       <div className="mx-auto max-w-lg py-10">
-        <Card className="space-y-4 rounded-[26px] border-[#CBD6DE] p-6 text-center">
+        <Card className="space-y-4 text-center">
           <h1 className="text-xl font-semibold text-[#263238]">
-            Login Sebagai Tutor ITS
+            Sign In to Tutor Dashboard
           </h1>
-          <p className="text-sm text-[#5B686D]">
-            Masuk dengan email ITS Anda untuk mengelola permintaan sesi, slot
-            mingguan, dan pencairan honor.
+          <p className="text-sm text-[#4A5960]">
+            Sign in with your ITS email to manage incoming session requests,
+            weekly availability, and escrow payouts.
           </p>
           <Link
             href="/login?next=%2Fdashboard-tutor"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#285B7B] px-6 text-sm font-semibold text-white"
+            className={buttonClasses()}
           >
-            Login Email ITS
+            Sign In with ITS Email
           </Link>
         </Card>
       </div>
@@ -165,9 +169,11 @@ export default function TutorDashboardPage() {
 
   if (earnings === undefined) {
     return (
-      <div className="py-12 text-center text-sm text-[#5B686D]">
-        Memeriksa status profil tutor Anda...
-      </div>
+      <Card>
+        <p className="text-sm text-[#4A5960]">
+          Checking your verified tutor status...
+        </p>
+      </Card>
     );
   }
 
@@ -175,30 +181,33 @@ export default function TutorDashboardPage() {
     const latestApp = myApplications?.[0];
     return (
       <div className="mx-auto max-w-xl py-10">
-        <Card className="space-y-4 rounded-[26px] border-[#CBD6DE] p-6 sm:p-8">
-          <Badge variant="outline">Belum Terdaftar Sebagai Tutor</Badge>
-          <h1 className="text-2xl font-semibold text-[#263238]">
-            Dashboard Tutor Khusus Tutor Terverifikasi
-          </h1>
-          <p className="text-sm text-[#5B686D]">
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-2xl font-semibold text-[#263238]">
+              Verified Tutor Access Required
+            </h1>
+            <Badge variant="outline">
+              {latestApp?.status === "pending"
+                ? "Pending Review"
+                : "Not Registered"}
+            </Badge>
+          </div>
+          <p className="text-sm text-[#4A5960]">
             {latestApp?.status === "pending"
-              ? "Pengajuan tutor Anda sedang ditinjau oleh admin KOLEARA. Anda akan mendapat notifikasi email setelah disetujui."
+              ? "Your tutor application is currently under review by KOLEARA admins. You will receive an email once your profile goes live."
               : latestApp?.status === "rejected"
-                ? `Pengajuan terakhir ditolak: ${latestApp.rejectionReason ?? "Belum memenuhi syarat"}. Anda dapat mengajukan ulang.`
-                : "Daftar sebagai tutor sebaya ITS dengan mengunggah bukti nilai A/AB atau surat Asdos untuk mulai mengajar."}
+                ? `Your previous application was declined: ${latestApp.rejectionReason ?? "Requirements not met"}. You may submit a new application.`
+                : "Apply as an ITS peer tutor with your grade AB/A transcript or TA credential to start hosting sessions."}
           </p>
           <div className="flex flex-wrap gap-3">
-            <Link
-              href="/jadi-tutor"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#285B7B] px-5 text-sm font-semibold text-white hover:bg-[#1E4761]"
-            >
-              {latestApp ? "Lihat Status Pendaftaran" : "Daftar Jadi Tutor"}
+            <Link href="/jadi-tutor" className={buttonClasses()}>
+              {latestApp ? "View Application Status" : "Apply as a Tutor"}
             </Link>
             <Link
               href="/sesi"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#CBD6DE] px-5 text-sm font-medium text-[#263238]"
+              className={buttonClasses({ variant: "outline" })}
             >
-              Lihat Sesi Learner
+              View Student Sessions
             </Link>
           </div>
         </Card>
@@ -219,7 +228,7 @@ export default function TutorDashboardPage() {
       res.ok
         ? {
             tone: "neutral",
-            text: "Sesi diterima! Learner telah dinotifikasi untuk menyelesaikan pembayaran.",
+            text: "Session accepted. The student has been notified to complete escrow payment.",
           }
         : { tone: "emphasis", text: res.error }
     );
@@ -236,7 +245,7 @@ export default function TutorDashboardPage() {
     setBusyKey(null);
     setFeedback(
       res.ok
-        ? { tone: "neutral", text: "Permintaan sesi telah ditolak." }
+        ? { tone: "neutral", text: "Session request declined." }
         : { tone: "emphasis", text: res.error }
     );
   };
@@ -254,7 +263,7 @@ export default function TutorDashboardPage() {
     setBusyKey(null);
     setFeedback(
       res.ok
-        ? { tone: "neutral", text: "Link meeting / lokasi berhasil disimpan." }
+        ? { tone: "neutral", text: "Meeting link or campus location saved." }
         : { tone: "emphasis", text: res.error }
     );
   };
@@ -268,7 +277,7 @@ export default function TutorDashboardPage() {
       res.ok
         ? {
             tone: "neutral",
-            text: "Sesi ditandai selesai. Timer auto-complete 24 jam aktif.",
+            text: "Session marked as held. 24-hour auto-confirmation timer started.",
           }
         : { tone: "emphasis", text: res.error }
     );
@@ -280,12 +289,12 @@ export default function TutorDashboardPage() {
     const res = await cancelSession({
       bookingId,
       sessionToken,
-      reason: "Dibatalkan oleh tutor melalui Dashboard Tutor.",
+      reason: "Cancelled by tutor from Tutor Dashboard.",
     });
     setBusyKey(null);
     setFeedback(
       res.ok
-        ? { tone: "neutral", text: `Sesi dibatalkan. ${res.data.refundReason}` }
+        ? { tone: "neutral", text: `Session cancelled. ${res.data.refundReason}` }
         : { tone: "emphasis", text: res.error }
     );
   };
@@ -303,7 +312,7 @@ export default function TutorDashboardPage() {
     setBusyKey(null);
     setFeedback(
       res.ok
-        ? { tone: "neutral", text: "Rekening pencairan honor berhasil diperbarui." }
+        ? { tone: "neutral", text: "Payout account details saved." }
         : { tone: "emphasis", text: res.error }
     );
   };
@@ -321,7 +330,7 @@ export default function TutorDashboardPage() {
       res.ok
         ? {
             tone: "neutral",
-            text: `${res.data.count} slot jadwal mingguan berhasil disimpan.`,
+            text: `Saved ${res.data.count} weekly availability slot(s).`,
           }
         : { tone: "emphasis", text: res.error }
     );
@@ -329,50 +338,47 @@ export default function TutorDashboardPage() {
 
   return (
     <section className="space-y-6 pb-12 pt-2">
-      {/* Header Banner */}
-      <div className="rounded-[28px] border border-[#CBD6DE] bg-[#215273] p-6 text-white sm:p-8">
+      <div className="rounded-2xl border border-[#1E4761] bg-[#215273] p-6 text-white sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#B6D4E7]">
-              Dashboard Tutor Terverifikasi
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">
-              Halo, {user.name}
+            <h1 className="text-2xl font-semibold sm:text-3xl">
+              Tutor Dashboard: {user.name}
             </h1>
-            <p className="mt-1 text-sm text-white/80">
-              Kelola permintaan sesi, jadwal mengajar, dan rekening pencairan
-              honor KOLEARA Anda.
+            <p className="mt-1 text-sm text-[#DCEAF3]">
+              Respond to student briefs, manage active sessions, and track your
+              escrow payouts.
             </p>
           </div>
           <Link
             href={`/tutor/${earnings.tutorId}`}
-            className="inline-flex min-h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-[#215273] hover:bg-[#EAF2F7]"
+            className="inline-flex min-h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-[#215273] transition-colors hover:bg-[#EAF2F7]"
           >
-            Lihat Profil Publik ↗
+            View Public Profile
           </Link>
         </div>
 
-        {/* Summary KPI Strip */}
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl bg-white/10 p-4">
-            <p className="text-xs text-white/75">Permintaan Masuk</p>
-            <p className="mt-1 text-2xl font-bold">{incomingRequests.length}</p>
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Pending Requests</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums">
+              {incomingRequests.length}
+            </p>
           </div>
-          <div className="rounded-2xl bg-white/10 p-4">
-            <p className="text-xs text-white/75">Escrow Ditahan</p>
-            <p className="mt-1 text-xl font-bold">
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Held in Escrow</p>
+            <p className="mt-1 text-xl font-bold tabular-nums">
               {formatIdr(earnings.heldIdr)}
             </p>
           </div>
-          <div className="rounded-2xl bg-white/10 p-4">
-            <p className="text-xs text-white/75">Siap Dicairkan</p>
-            <p className="mt-1 text-xl font-bold text-[#A7F3D0]">
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Ready for Payout</p>
+            <p className="mt-1 text-xl font-bold text-[#A7F3D0] tabular-nums">
               {formatIdr(earnings.readyForPayoutIdr)}
             </p>
           </div>
-          <div className="rounded-2xl bg-white/10 p-4">
-            <p className="text-xs text-white/75">Total Sudah Cair</p>
-            <p className="mt-1 text-xl font-bold">
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Total Paid Out</p>
+            <p className="mt-1 text-xl font-bold tabular-nums">
               {formatIdr(earnings.paidOutIdr)}
             </p>
           </div>
@@ -385,20 +391,23 @@ export default function TutorDashboardPage() {
         </Notice>
       ) : null}
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2" role="tablist">
+      <div
+        className="flex flex-wrap gap-2"
+        role="tablist"
+        aria-label="Tutor dashboard sections"
+      >
         {(
           [
             {
               id: "requests",
-              label: `Permintaan Masuk (${incomingRequests.length})`,
+              label: `Incoming Requests (${incomingRequests.length})`,
             },
             {
               id: "schedule",
-              label: `Jadwal & Sesi Aktif (${activeAndPastSessions.length})`,
+              label: `Active & Past Sessions (${activeAndPastSessions.length})`,
             },
-            { id: "earnings", label: "Pendapatan & Rekening" },
-            { id: "slots", label: "Slot Mingguan" },
+            { id: "earnings", label: "Earnings & Payout Account" },
+            { id: "slots", label: "Weekly Availability" },
           ] as const
         ).map((tab) => (
           <button
@@ -407,10 +416,10 @@ export default function TutorDashboardPage() {
             role="tab"
             aria-selected={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex min-h-11 cursor-pointer items-center rounded-xl border px-4 text-sm font-semibold transition-colors ${
+            className={`inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold transition-colors tabular-nums ${
               activeTab === tab.id
                 ? "border-[#285B7B] bg-[#285B7B] text-white"
-                : "border-[#CBD6DE] bg-white text-[#5B686D] hover:bg-[#F3F7FA]"
+                : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
             }`}
           >
             {tab.label}
@@ -418,16 +427,15 @@ export default function TutorDashboardPage() {
         ))}
       </div>
 
-      {/* TAB 1: Incoming Requests */}
       {activeTab === "requests" ? (
         incomingRequests.length === 0 ? (
-          <Card className="rounded-[24px] border-[#CBD6DE] py-12 text-center">
-            <p className="font-semibold text-[#263238]">
-              Tidak ada permintaan sesi baru saat ini
-            </p>
-            <p className="mt-1 text-sm text-[#5B686D]">
-              Pastikan slot mingguan Anda aktif agar mahasiswa mudah menemukan
-              jadwal Anda.
+          <Card className="py-12 text-center">
+            <h2 className="text-base font-semibold text-[#263238]">
+              No pending session requests right now
+            </h2>
+            <p className="mt-1 text-sm text-[#4A5960]">
+              Keep your weekly availability slots up to date so students can
+              book times that work for you.
             </p>
           </Card>
         ) : (
@@ -435,47 +443,46 @@ export default function TutorDashboardPage() {
             {incomingRequests.map((booking) => {
               const course = courseMap.get(booking.courseId);
               return (
-                <Card
-                  key={booking.id}
-                  className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6"
-                >
+                <Card key={booking.id} className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <Badge variant="outline">Menunggu Persetujuan</Badge>
-                      <h2 className="mt-1.5 text-lg font-semibold text-[#263238]">
-                        {course ? `${course.name} — ` : ""}
-                        {booking.topic}
-                      </h2>
-                      <p className="text-sm text-[#5B686D]">
-                        {formatWibDateTime(booking.startAt)} •{" "}
-                        {booking.sessionCount ?? 1} sesi •{" "}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg font-semibold text-[#263238]">
+                          {course ? `${course.name}: ` : ""}
+                          {booking.topic}
+                        </h2>
+                        <Badge variant="outline">Awaiting Your Response</Badge>
+                      </div>
+                      <p className="mt-1 text-sm text-[#4A5960] tabular-nums">
+                        {formatWibDateTime(booking.startAt)} ·{" "}
+                        {booking.sessionCount ?? 1} session(s) ·{" "}
                         <strong>{formatIdr(booking.price)}</strong>
                       </p>
                     </div>
                     <Link
                       href={`/sesi/${booking.id}`}
-                      className="text-xs font-semibold text-[#3979A5] hover:underline"
+                      className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4 hover:text-[#1E4761]"
                     >
-                      Lihat Detail Lengkap →
+                      Open Session Room
                     </Link>
                   </div>
 
-                  <div className="rounded-xl bg-[#F8FAFB] p-4 text-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[#5B686D]">
+                  <div className="rounded-xl bg-[#F8FAFC] p-4 text-sm">
+                    <p className="text-xs font-semibold text-[#4A5960]">
                       Pre-Session Brief ({booking.difficultyTier ?? "basic"})
                     </p>
                     <p className="mt-1 text-[#263238]">
                       {booking.diagnosticNotes ??
                         booking.brief ??
-                        "Tidak ada catatan."}
+                        "No notes provided."}
                     </p>
                   </div>
 
                   <div className="grid gap-3 md:grid-cols-2">
                     <Input
                       id={`link-${booking.id}`}
-                      label="Link Meeting / Lokasi Temu (Opsional saat terima)"
-                      placeholder="https://meet.google.com/... atau Perpustakaan ITS"
+                      label="Meeting Link or ITS Spot (Optional on accept)"
+                      placeholder="https://meet.google.com/... or ITS Central Library"
                       value={meetingDrafts[booking.id] ?? ""}
                       onChange={(e) =>
                         setMeetingDrafts((prev) => ({
@@ -486,8 +493,8 @@ export default function TutorDashboardPage() {
                     />
                     <Input
                       id={`decline-${booking.id}`}
-                      label="Alasan jika Menolak (Opsional)"
-                      placeholder="Contoh: Jadwal bentrok kuliah"
+                      label="Decline Note (Optional)"
+                      placeholder="e.g. Overlapping class schedule"
                       value={declineDrafts[booking.id] ?? ""}
                       onChange={(e) =>
                         setDeclineDrafts((prev) => ({
@@ -502,11 +509,10 @@ export default function TutorDashboardPage() {
                     <Button
                       onClick={() => handleAccept(booking.id)}
                       disabled={busyKey !== null}
-                      className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
                     >
                       {busyKey === `accept-${booking.id}`
-                        ? "Memproses..."
-                        : "Terima & Kunci Slot"}
+                        ? "Accepting..."
+                        : "Accept & Lock Slot"}
                     </Button>
                     <Button
                       variant="outline"
@@ -514,8 +520,8 @@ export default function TutorDashboardPage() {
                       disabled={busyKey !== null}
                     >
                       {busyKey === `decline-${booking.id}`
-                        ? "Menolak..."
-                        : "Tolak Permintaan"}
+                        ? "Declining..."
+                        : "Decline Request"}
                     </Button>
                   </div>
                 </Card>
@@ -525,12 +531,14 @@ export default function TutorDashboardPage() {
         )
       ) : null}
 
-      {/* TAB 2: Active & Past Schedule */}
       {activeTab === "schedule" ? (
         activeAndPastSessions.length === 0 ? (
-          <Card className="rounded-[24px] border-[#CBD6DE] py-12 text-center">
-            <p className="font-semibold text-[#263238]">
-              Belum ada sesi terjadwal atau selesai
+          <Card className="py-12 text-center">
+            <h2 className="text-base font-semibold text-[#263238]">
+              No scheduled or completed sessions yet
+            </h2>
+            <p className="mt-1 text-sm text-[#4A5960]">
+              Accepted and paid sessions appear here with meeting link controls.
             </p>
           </Card>
         ) : (
@@ -540,10 +548,7 @@ export default function TutorDashboardPage() {
               const linkVal =
                 meetingDrafts[booking.id] ?? booking.meetingLink ?? "";
               return (
-                <Card
-                  key={booking.id}
-                  className="space-y-4 rounded-[24px] border-[#CBD6DE] p-5"
-                >
+                <Card key={booking.id} className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -553,27 +558,33 @@ export default function TutorDashboardPage() {
                         <Badge variant="muted">
                           Escrow: {booking.escrowStatus ?? "none"}
                         </Badge>
+                        {(booking.sessionCount ?? 1) > 1 ? (
+                          <Badge variant="default" className="tabular-nums">
+                            {booking.completedSessionsCount ?? 0}/
+                            {booking.sessionCount} sessions
+                          </Badge>
+                        ) : null}
                       </div>
                       <h2 className="mt-1.5 text-base font-semibold text-[#263238]">
-                        {course ? `${course.name} — ` : ""}
+                        {course ? `${course.name}: ` : ""}
                         {booking.topic}
                       </h2>
-                      <p className="text-sm text-[#5B686D]">
-                        {formatWibDateTime(booking.startAt)} •{" "}
+                      <p className="text-sm text-[#4A5960] tabular-nums">
+                        {formatWibDateTime(booking.startAt)} ·{" "}
                         {formatIdr(booking.price)}
                       </p>
                     </div>
                     <div className="flex items-center gap-3 text-xs font-semibold">
                       <Link
                         href={`/sesi/${booking.id}`}
-                        className="text-[#3979A5] hover:underline"
+                        className="inline-flex min-h-11 items-center text-[#285B7B] underline underline-offset-4"
                       >
-                        Pelacak Sesi
+                        Session Room
                       </Link>
                       {booking.conversationId ? (
                         <Link
                           href={`/chat/${booking.conversationId}`}
-                          className="text-[#285B7B] hover:underline"
+                          className="inline-flex min-h-11 items-center text-[#285B7B] underline underline-offset-4"
                         >
                           Chat
                         </Link>
@@ -581,12 +592,13 @@ export default function TutorDashboardPage() {
                     </div>
                   </div>
 
-                  {booking.status === "accepted" || booking.status === "paid" ? (
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                  {booking.status === "accepted" ||
+                  booking.status === "paid" ? (
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
                       <div className="flex-1">
                         <Input
                           id={`sched-link-${booking.id}`}
-                          label="Link Meeting / Lokasi ITS"
+                          label="Meeting HTTPS Link or ITS Campus Location"
                           placeholder="https://meet.google.com/..."
                           value={linkVal}
                           onChange={(e) =>
@@ -602,32 +614,32 @@ export default function TutorDashboardPage() {
                         onClick={() => handleUpdateLink(booking.id)}
                         disabled={busyKey !== null}
                       >
-                        Simpan Link
+                        Save Link
                       </Button>
                     </div>
                   ) : null}
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2.5">
                     {booking.status === "paid" ? (
                       <Button
                         size="sm"
                         onClick={() => handleMarkDone(booking.id)}
                         disabled={busyKey !== null}
-                        className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
                       >
                         {busyKey === `done-${booking.id}`
-                          ? "Memproses..."
-                          : "Tandai Sesi Selesai"}
+                          ? "Updating..."
+                          : "Mark Session Held"}
                       </Button>
                     ) : null}
-                    {booking.status === "accepted" || booking.status === "paid" ? (
+                    {booking.status === "accepted" ||
+                    booking.status === "paid" ? (
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => handleTutorCancel(booking.id)}
                         disabled={busyKey !== null}
                       >
-                        Batalkan Sesi
+                        Cancel Session
                       </Button>
                     ) : null}
                   </div>
@@ -638,80 +650,75 @@ export default function TutorDashboardPage() {
         )
       ) : null}
 
-      {/* TAB 3: Earnings & Payout Account */}
       {activeTab === "earnings" ? (
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
+          <Card className="space-y-4">
             <div>
               <h2 className="text-lg font-semibold text-[#263238]">
-                Rekening Pencairan Honor
+                Payout Bank or E-Wallet Account
               </h2>
-              <p className="text-xs text-[#5B686D]">
-                Admin KOLEARA mentransfer honor batch mingguan (100% tarif sesi
-                pada fase pilot) ke rekening ini.
+              <p className="text-xs text-[#4A5960]">
+                KOLEARA admins transfer completed session payouts (100% of your
+                rate during the pilot phase) to this account.
               </p>
             </div>
             <form onSubmit={handleSavePayoutAccount} className="space-y-4">
               <Input
                 id="payout-bank"
                 label="Bank / E-Wallet"
-                placeholder="Contoh: BCA, Mandiri, BNI, GoPay, OVO, Dana"
+                placeholder="e.g. BCA, Mandiri, BNI, GoPay, OVO, Dana"
                 value={bankOrWallet}
                 onChange={(e) => setBankOrWallet(e.target.value)}
                 required
               />
               <Input
                 id="payout-name"
-                label="Nama Pemilik Rekening"
-                placeholder="Sesuai buku tabungan / akun e-wallet"
+                label="Account Holder Name"
+                placeholder="Name registered on bank or wallet"
                 value={accountName}
                 onChange={(e) => setAccountName(e.target.value)}
                 required
               />
               <Input
                 id="payout-number"
-                label="Nomor Rekening / Nomor HP E-Wallet"
-                placeholder="Contoh: 081234567890"
+                label="Account or Mobile Wallet Number"
+                placeholder="e.g. 081234567890"
                 value={accountNumber}
                 onChange={(e) => setAccountNumber(e.target.value)}
                 required
               />
-              <Button
-                type="submit"
-                disabled={busyKey === "payout-account"}
-                className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
-              >
+              <Button type="submit" disabled={busyKey === "payout-account"}>
                 {busyKey === "payout-account"
-                  ? "Menyimpan..."
-                  : "Simpan Rekening Pencairan"}
+                  ? "Saving..."
+                  : "Save Payout Account"}
               </Button>
             </form>
           </Card>
 
-          <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
+          <Card className="space-y-4">
             <h2 className="text-lg font-semibold text-[#263238]">
-              Riwayat Pencairan Honor
+              Payout Transfer History
             </h2>
             {!myPayouts || myPayouts.length === 0 ? (
-              <p className="text-sm text-[#5B686D]">
-                Belum ada pencairan honor yang diproses. Sesi yang telah
-                dikonfirmasi selesai otomatis masuk ke saldo Siap Dicairkan.
+              <p className="text-sm text-[#4A5960]">
+                No payout batches processed yet. Confirmed sessions move into
+                your Ready for Payout balance automatically.
               </p>
             ) : (
               <div className="space-y-3">
                 {myPayouts.map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-xl border border-[#E3E7E9] bg-[#F8FAFB] p-4"
+                    className="rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-4"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold text-[#263238]">
+                      <p className="font-semibold text-[#263238] tabular-nums">
                         {formatIdr(p.amount)}
                       </p>
-                      <Badge variant="solid">Cair</Badge>
+                      <Badge variant="solid">Paid Out</Badge>
                     </div>
-                    <p className="mt-1 text-xs text-[#5B686D]">
-                      {p.bookingIds.length} sesi •{" "}
+                    <p className="mt-1 text-xs text-[#4A5960] tabular-nums">
+                      {p.bookingIds.length} session(s) ·{" "}
                       {p.paidOutAt ? formatWibDateTime(p.paidOutAt) : "-"}
                     </p>
                     {p.proofUrl ? (
@@ -719,9 +726,9 @@ export default function TutorDashboardPage() {
                         href={p.proofUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-2 inline-block text-xs font-semibold text-[#3979A5] hover:underline"
+                        className="mt-2 inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
                       >
-                        Lihat Bukti Transfer Admin ↗
+                        View Transfer Receipt
                       </a>
                     ) : null}
                   </div>
@@ -732,17 +739,16 @@ export default function TutorDashboardPage() {
         </div>
       ) : null}
 
-      {/* TAB 4: Weekly Availability Slots */}
       {activeTab === "slots" ? (
-        <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
+        <Card className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-[#263238]">
-                Atur Slot Ketersediaan Mingguan (WIB)
+                Weekly Availability Slots (WIB)
               </h2>
-              <p className="text-sm text-[#5B686D]">
-                Slot yang Anda simpan akan langsung tampil di halaman profil
-                tutor dan katalog pencarian.
+              <p className="text-sm text-[#4A5960]">
+                Saved time slots update your public tutor profile and search
+                availability immediately.
               </p>
             </div>
             <Button
@@ -755,7 +761,7 @@ export default function TutorDashboardPage() {
                 ])
               }
             >
-              + Tambah Slot
+              Add Time Slot
             </Button>
           </div>
 
@@ -763,35 +769,31 @@ export default function TutorDashboardPage() {
             {slotsDraft.map((slot, index) => (
               <div
                 key={index}
-                className="grid grid-cols-1 gap-3 rounded-xl border border-[#E3E7E9] bg-[#F8FAFB] p-3 sm:grid-cols-4 sm:items-end"
+                className="grid grid-cols-1 gap-3 rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3.5 sm:grid-cols-4 sm:items-end"
               >
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#5B686D]">
-                    Hari
-                  </label>
-                  <select
-                    value={slot.dayOfWeek}
-                    onChange={(e) => {
-                      const nextDow = Number.parseInt(e.target.value, 10);
-                      setSlotsDraft((prev) =>
-                        prev.map((item, idx) =>
-                          idx === index ? { ...item, dayOfWeek: nextDow } : item
-                        )
-                      );
-                    }}
-                    className="min-h-10 w-full rounded-lg border border-[#CBD6DE] bg-white px-3 text-sm text-[#263238]"
-                  >
-                    {DAY_LABELS.map((label, dow) => (
-                      <option key={label} value={dow}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <Select
+                  id={`slot-day-${index}`}
+                  label="Day of Week"
+                  value={String(slot.dayOfWeek)}
+                  onChange={(e) => {
+                    const nextDow = Number.parseInt(e.target.value, 10);
+                    setSlotsDraft((prev) =>
+                      prev.map((item, idx) =>
+                        idx === index ? { ...item, dayOfWeek: nextDow } : item
+                      )
+                    );
+                  }}
+                >
+                  {DAY_LABELS.map((label, dow) => (
+                    <option key={label} value={dow}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
 
                 <Input
                   id={`slot-start-${index}`}
-                  label="Mulai (WIB)"
+                  label="Start Time (WIB)"
                   type="time"
                   value={slot.startTime}
                   onChange={(e) =>
@@ -808,7 +810,7 @@ export default function TutorDashboardPage() {
 
                 <Input
                   id={`slot-end-${index}`}
-                  label="Selesai (WIB)"
+                  label="End Time (WIB)"
                   type="time"
                   value={slot.endTime}
                   onChange={(e) =>
@@ -833,20 +835,16 @@ export default function TutorDashboardPage() {
                     )
                   }
                 >
-                  Hapus
+                  Remove
                 </Button>
               </div>
             ))}
 
             <div className="pt-2">
-              <Button
-                type="submit"
-                disabled={busyKey === "slots"}
-                className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
-              >
+              <Button type="submit" disabled={busyKey === "slots"}>
                 {busyKey === "slots"
-                  ? "Menyimpan Slot..."
-                  : "Simpan Jadwal Mingguan"}
+                  ? "Saving Schedule..."
+                  : "Save Weekly Schedule"}
               </Button>
             </div>
           </form>

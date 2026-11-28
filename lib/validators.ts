@@ -100,7 +100,7 @@ export function validateWhatsappNumber(raw: string): {
 } {
   const digits = raw.replace(/[^\d+]/g, "").trim();
   if (!digits) {
-    return { valid: false, normalized: "", error: "Nomor WhatsApp wajib diisi." };
+    return { valid: false, normalized: "", error: "WhatsApp number is required." };
   }
   let normalized = digits;
   if (normalized.startsWith("+")) normalized = normalized.slice(1);
@@ -109,7 +109,7 @@ export function validateWhatsappNumber(raw: string): {
     return {
       valid: false,
       normalized,
-      error: "Gunakan nomor WhatsApp Indonesia yang valid (mis. 0812xxxxxxxx atau 62812xxxxxxxx).",
+      error: "Use a valid Indonesian WhatsApp number (e.g. 0812xxxxxxxx or 62812xxxxxxxx).",
     };
   }
   return { valid: true, normalized };
@@ -180,7 +180,7 @@ export function evaluateCancellationRefund(params: {
     return {
       refundEligible: false,
       nextEscrowStatus: "none",
-      reason: "Sesi dibatalkan sebelum pembayaran dilakukan.",
+      reason: "Session cancelled before payment was made.",
     };
   }
 
@@ -188,7 +188,7 @@ export function evaluateCancellationRefund(params: {
     return {
       refundEligible: true,
       nextEscrowStatus: "refunded",
-      reason: "Pembatalan oleh tutor — refund penuh untuk learner.",
+      reason: "Cancelled by tutor or admin: full refund granted to student.",
     };
   }
 
@@ -197,14 +197,15 @@ export function evaluateCancellationRefund(params: {
     return {
       refundEligible: true,
       nextEscrowStatus: "refunded",
-      reason: "Pembatalan ≥ 12 jam sebelum sesi — refund penuh.",
+      reason: "Cancelled at least 12 hours before start time: full refund granted.",
     };
   }
 
   return {
     refundEligible: false,
     nextEscrowStatus: "ready_for_payout",
-    reason: "Pembatalan < 12 jam sebelum sesi — tidak ada refund (honor diteruskan ke tutor).",
+    reason:
+      "Cancelled less than 12 hours before start time: no refund (session fee released to tutor).",
   };
 }
 
@@ -272,29 +273,29 @@ export function validateDemoOtp(raw: string): {
 
 export function validatePositiveIntegerIdr(
   raw: string | number,
-  fieldLabel = "Harga"
+  fieldLabel = "Price"
 ): { valid: boolean; value?: number; error?: string } {
   const str = typeof raw === "number" ? String(raw) : raw.trim();
   if (!str) {
-    return { valid: false, error: `${fieldLabel} wajib diisi.` };
+    return { valid: false, error: `${fieldLabel} is required.` };
   }
   if (!/^\d+$/.test(str)) {
     return {
       valid: false,
-      error: `${fieldLabel} harus berupa bilangan bulat positif (Rupiah).`,
+      error: `${fieldLabel} must be a positive whole Rupiah amount.`,
     };
   }
   const parsed = Number.parseInt(str, 10);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     return {
       valid: false,
-      error: `${fieldLabel} harus lebih dari Rp0.`,
+      error: `${fieldLabel} must be greater than Rp0.`,
     };
   }
   if (parsed > MAX_HOURLY_RATE_IDR) {
     return {
       valid: false,
-      error: `${fieldLabel} maksimal Rp10.000.000.`,
+      error: `${fieldLabel} cannot exceed Rp10,000,000.`,
     };
   }
   return { valid: true, value: parsed };

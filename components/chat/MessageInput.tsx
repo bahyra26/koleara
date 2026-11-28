@@ -21,7 +21,7 @@ export function MessageInput({ placeholder, onSend }: MessageInputProps) {
     const res = await onSend(trimmed);
     setSending(false);
     if (!res.ok) {
-      setError(res.error ?? "Gagal mengirim pesan.");
+      setError(res.error ?? "Failed to send message.");
       return;
     }
     setText("");
@@ -43,16 +43,16 @@ export function MessageInput({ placeholder, onSend }: MessageInputProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-t border-neutral-200 bg-white p-3"
+      className="border-t border-[#E3EAEE] bg-white p-3.5"
     >
       {error ? (
-        <p role="alert" className="mb-2 text-xs font-medium text-neutral-900">
+        <p role="alert" className="mb-2 text-xs font-medium text-[#991B1B]">
           {error}
         </p>
       ) : null}
-      <div className="flex items-end gap-2">
+      <div className="flex items-end gap-2.5">
         <label htmlFor={inputId} className="sr-only">
-          Tulis pesan
+          Message text
         </label>
         <textarea
           id={inputId}
@@ -64,14 +64,14 @@ export function MessageInput({ placeholder, onSend }: MessageInputProps) {
             if (error) setError(null);
           }}
           onKeyDown={handleKeyDown}
-          className="flex-1 resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400"
+          className="flex-1 resize-none rounded-xl border border-[#7A8E9B] bg-white px-3.5 py-2.5 text-sm text-[#263238] placeholder:text-[#5C6B73] focus:border-[#285B7B]"
         />
-        <Button type="submit" disabled={text.trim().length === 0}>
-          Kirim
+        <Button type="submit" disabled={text.trim().length === 0 || sending}>
+          {sending ? "Sending..." : "Send"}
         </Button>
       </div>
-      <p className="mt-1 text-[11px] text-neutral-500">
-        Tekan Enter untuk kirim, Shift+Enter untuk baris baru.
+      <p className="mt-1.5 text-[11px] text-[#4A5960]">
+        Press Enter to send, Shift+Enter for a new line.
       </p>
     </form>
   );

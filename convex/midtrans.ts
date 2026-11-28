@@ -40,7 +40,7 @@ export const createSnapTransaction = action({
         ok: false as const,
         code: "MIDTRANS_NOT_CONFIGURED",
         error:
-          "Midtrans belum diaktifkan. Gunakan pembayaran QRIS statis KOLEARA dan unggah bukti transfer.",
+          "Midtrans is not enabled yet. Please pay via KOLEARA Static QRIS and upload your transfer receipt.",
       };
     }
 
@@ -68,7 +68,7 @@ export const createSnapTransaction = action({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Booking tidak ditemukan atau Anda tidak memiliki akses.",
+        error: "Booking not found or access denied.",
       };
     }
 
@@ -76,7 +76,7 @@ export const createSnapTransaction = action({
       return {
         ok: false as const,
         code: "NOT_ACCEPTED",
-        error: "Pembayaran Snap hanya tersedia untuk sesi berstatus accepted.",
+        error: "Midtrans Snap checkout is only available for accepted bookings.",
       };
     }
 
@@ -150,7 +150,7 @@ export const createSnapTransaction = action({
       return {
         ok: false as const,
         code: "MIDTRANS_ERROR",
-        error: "Respons Midtrans Snap tidak memuat token/URL pembayaran.",
+        error: "Midtrans Snap response did not include a payment token or URL.",
       };
     }
 

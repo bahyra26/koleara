@@ -39,7 +39,7 @@ export function ProofForm({ onSubmitProof }: ProofFormProps) {
     setError(null);
 
     if (!selectedFile) {
-      setError("Pilih gambar atau PDF bukti transfer QRIS terlebih dahulu.");
+      setError("Select your QRIS transfer receipt image or PDF first.");
       return;
     }
 
@@ -58,20 +58,21 @@ export function ProofForm({ onSubmitProof }: ProofFormProps) {
     setSubmitting(false);
 
     if (!res.ok) {
-      setError(res.error ?? "Gagal mengirim bukti pembayaran.");
+      setError(res.error ?? "Failed to submit transfer receipt.");
     }
   };
 
   return (
-    <Card className="rounded-[22px] border-[#CBD6DE]">
+    <Card>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <h3 className="text-sm font-semibold text-[#263238]">
-            Unggah Bukti Transfer QRIS
+          <h3 className="text-base font-semibold text-[#263238]">
+            Upload QRIS Transfer Receipt
           </h3>
-          <p className="mt-0.5 text-xs text-[#5B686D]">
-            Unggah screenshot bukti pembayaran (JPG, PNG, WebP, atau PDF, maks.
-            5 MB). Admin KOLEARA akan memverifikasi pembayaran Anda.
+          <p className="mt-1 text-xs text-[#4A5960]">
+            Upload a clear screenshot or PDF of your completed transfer (JPG,
+            PNG, WebP, or PDF, up to 5 MB). KOLEARA admins verify receipts to
+            unlock session access.
           </p>
         </div>
 
@@ -80,7 +81,7 @@ export function ProofForm({ onSubmitProof }: ProofFormProps) {
             htmlFor="proof-file-picker"
             className="text-sm font-medium text-[#263238]"
           >
-            File Bukti Pembayaran
+            Receipt File
           </label>
           <input
             id="proof-file-picker"
@@ -88,17 +89,19 @@ export function ProofForm({ onSubmitProof }: ProofFormProps) {
             accept="image/*,.pdf"
             onChange={handleFileChange}
             required
-            className="block w-full rounded-xl border border-[#CBD6DE] bg-white px-3 py-2 text-xs text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#EAF2F7] file:px-3 file:py-1.5 file:text-xs font-medium file:text-[#285B7B] hover:file:bg-[#DCEAF3]"
+            className="block min-h-11 w-full rounded-xl border border-[#7A8E9B] bg-white px-3 py-2 text-xs text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
           />
         </div>
 
         {previewUrl ? (
-          <div className="overflow-hidden rounded-xl border border-[#CBD6DE] bg-[#F8FAFB] p-2">
+          <div className="overflow-hidden rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={previewUrl}
-              alt="Preview bukti transfer"
-              className="mx-auto max-h-56 rounded-lg object-contain"
+              alt="Selected transfer receipt preview"
+              width={480}
+              height={320}
+              className="mx-auto max-h-56 w-auto rounded-lg object-contain"
             />
           </div>
         ) : null}
@@ -114,9 +117,7 @@ export function ProofForm({ onSubmitProof }: ProofFormProps) {
           fullWidth
           disabled={!selectedFile || submitting}
         >
-          {submitting
-            ? "Mengunggah Bukti Transfer..."
-            : "Kirim Bukti Pembayaran"}
+          {submitting ? "Uploading Transfer Receipt..." : "Submit Transfer Receipt"}
         </Button>
       </form>
     </Card>

@@ -4,14 +4,14 @@ import {
   useEffect,
   useRef,
   useState,
-  type ChangeEvent,
   type FormEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import type { Id } from "@/convex/_generated/dataModel";
+import { ProofForm } from "@/components/payment/ProofForm";
+import { QrisPanel } from "@/components/payment/QrisPanel";
 import { UserAvatar } from "@/components/ui/UserAvatar";
-import { useAuth } from "@/features/auth/useAuth";
 import { useConversationDetail } from "@/features/chat/useChat";
 import type {
   Course,
@@ -171,7 +171,20 @@ export function TutorChatModal({
               aria-label="Close chat"
               className="inline-flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#DCE4E9] bg-[#FAF7F7] text-[#263238] transition-colors hover:bg-white"
             >
-              &larr;
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M19 12H5" />
+                <path d="m12 19-7-7 7-7" />
+              </svg>
             </button>
 
             <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3.5">
@@ -217,7 +230,7 @@ export function TutorChatModal({
                       <UserAvatar tone="neutral" size="sm" />
                     </div>
                     <div className="flex max-w-full items-end justify-end gap-2 sm:max-w-[84%]">
-                      <span className="shrink-0 pb-0.5 text-[11.5px] text-[#8E9BA2]">
+                      <span className="shrink-0 pb-0.5 text-[11.5px] text-[#8E9BA2] tabular-nums">
                         {timeLabel}
                       </span>
                       <div className="rounded-[16px] rounded-tr-[4px] border border-[#285B7B] bg-[#8BB2CC] px-4 py-3 text-[14.5px] font-medium leading-relaxed text-[#1E2B33] wrap-break-word sm:px-5 sm:py-3.5 sm:text-[15.5px]">
@@ -243,7 +256,7 @@ export function TutorChatModal({
                     <div className="rounded-[16px] rounded-tl-[4px] border border-[#EFE6E6] bg-[#FAF8F8] px-4 py-3 text-[14.5px] font-medium leading-relaxed text-[#263238] wrap-break-word sm:px-5 sm:py-3.5 sm:text-[15.5px]">
                       {bodyText}
                     </div>
-                    <span className="shrink-0 pb-0.5 text-[11.5px] text-[#8E9BA2]">
+                    <span className="shrink-0 pb-0.5 text-[11.5px] text-[#8E9BA2] tabular-nums">
                       {timeLabel}
                     </span>
                   </div>
@@ -353,7 +366,20 @@ export function TutorPaymentConfirmModal({
             aria-label="Close payment confirmation"
             className="-mt-1 -mr-2 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#263238] transition-colors hover:bg-black/6"
           >
-            ✕
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
           </button>
         </div>
 
@@ -372,32 +398,31 @@ export function TutorPaymentConfirmModal({
           </div>
           <div className="flex items-center justify-between gap-4 border-t border-[#CBD6DE] py-2.5 text-[14.5px]">
             <dt className="text-[#6C777C]">Package</dt>
-            <dd className="text-right font-medium text-[#263238]">
+            <dd className="text-right font-medium text-[#263238] tabular-nums">
               {sessionCount} session
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4 border-t border-[#CBD6DE] py-2.5 text-[14.5px]">
             <dt className="text-[#6C777C]">First session</dt>
-            <dd className="text-right font-medium text-[#263238]">
+            <dd className="text-right font-medium text-[#263238] tabular-nums">
               {slotDisplay}
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4 border-t border-[#CBD6DE] pt-3 pb-1">
             <dt className="text-[14.5px] text-[#6C777C]">Total</dt>
-            <dd className="text-right text-[22px] font-bold tracking-tight text-[#263238]">
-              {formatIdr(totalPrice).replace(/^Rp/, "RP")}
+            <dd className="text-right text-[22px] font-bold tracking-tight text-[#263238] tabular-nums">
+              {formatIdr(totalPrice)}
             </dd>
           </div>
         </dl>
 
-        {/* Pre-Session Brief (Brief v2 F6) */}
         <div className="mt-4 space-y-2.5 rounded-[18px] bg-white p-4">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="modal-difficulty"
               className="text-xs font-semibold text-[#263238]"
             >
-              Pre-Session Brief (optional)
+              Difficulty Focus
             </label>
             <select
               id="modal-difficulty"
@@ -405,14 +430,21 @@ export function TutorPaymentConfirmModal({
               onChange={(e) =>
                 onChangeDifficulty(e.target.value as DifficultyTier)
               }
-              className="rounded-lg border border-[#CBD6DE] bg-[#F8FAFB] px-2 py-1 text-xs text-[#263238]"
+              className="min-h-11 rounded-lg border border-[#CBD6DE] bg-[#F8FAFB] px-2.5 py-1 text-xs font-medium text-[#263238]"
             >
               <option value="basic">Basic Concepts</option>
               <option value="intermediate">Practice Problems</option>
               <option value="exam_prep">Quiz / Exam Prep</option>
             </select>
           </div>
+          <label
+            htmlFor="modal-diagnostic-notes"
+            className="block text-xs font-semibold text-[#263238]"
+          >
+            Pre-Session Brief (optional)
+          </label>
           <textarea
+            id="modal-diagnostic-notes"
             rows={2}
             maxLength={MAX_BRIEF_LENGTH}
             value={diagnosticNotes}
@@ -468,127 +500,32 @@ export function TutorQrisModal({
     proofStorageId: Id<"_storage">;
   }) => Promise<{ ok: boolean; error?: string }>;
 }) {
-  const { uploadFile } = useAuth();
-  const [imgFailed, setImgFailed] = useState(false);
-  const [proofFile, setProofFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  if (!open) return null;
-
-  const qrisUrl = paymentConfig?.qrisImageUrl || "/qris-koleara.svg";
-  const merchantName = paymentConfig?.merchantName || "KOLEARA ITS";
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    setProofFile(e.target.files?.[0] ?? null);
-    setError(null);
-  };
-
-  const handleConfirmUpload = async () => {
-    if (!proofFile) {
-      setError("Upload your QRIS transfer screenshot first.");
-      return;
-    }
-    setError(null);
-    setUploading(true);
-    const uploaded = await uploadFile(proofFile);
-    if (!uploaded.ok) {
-      setUploading(false);
-      setError(uploaded.error);
-      return;
-    }
-    const res = await onSubmitProof({
-      proofName: uploaded.data.fileName,
-      proofStorageId: uploaded.data.storageId,
-    });
-    setUploading(false);
-    if (!res.ok) {
-      setError(res.error ?? "Failed to submit payment receipt.");
-    }
-  };
-
   return (
     <DialogShell
       open={open}
-      label="Scan to Pay"
-      maxWidthClass="max-w-[450px]"
+      label="QRIS Escrow Checkout"
+      maxWidthClass="max-w-[520px]"
       onClose={onBack}
     >
-      <div className="max-h-[90dvh] overflow-y-auto p-6 text-center sm:p-8">
-        <h2 className="text-[22px] font-semibold text-[#263238] sm:text-[24px]">
-          Scan to Pay — {merchantName}
-        </h2>
-
-        <div className="mx-auto mt-4 flex aspect-square w-full max-w-[250px] items-center justify-center overflow-hidden rounded-[24px] border border-[#5B8FB3] bg-white p-3">
-          {!imgFailed ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={qrisUrl}
-              alt={`QRIS ${merchantName}`}
-              onError={() => setImgFailed(true)}
-              className="h-full w-full object-contain"
-            />
-          ) : (
-            <div className="p-3 text-xs text-[#5B686D]">
-              QRIS image has not been uploaded in <strong>/admin</strong> yet.
-            </div>
-          )}
-        </div>
-
-        <p className="mt-4 text-[28px] font-bold tracking-tight text-[#263238]">
-          {formatIdr(totalPrice)}
-        </p>
-
-        <p className="mx-auto mt-1.5 max-w-[340px] text-[13px] leading-relaxed text-[#5C6970]">
-          Scan with your e-wallet or mobile banking app for the exact amount,
-          then upload your transfer receipt below (Booking:{" "}
-          <span className="font-mono">{bookingId}</span>).
-        </p>
-
-        <div className="mt-4 rounded-2xl bg-white p-3.5 text-left">
-          <label
-            htmlFor="modal-qris-proof"
-            className="block text-xs font-semibold text-[#263238]"
-          >
-            Upload Transfer Receipt (JPG/PNG/PDF)
-          </label>
-          <input
-            id="modal-qris-proof"
-            type="file"
-            accept="image/*,.pdf"
-            onChange={handleFileChange}
-            className="mt-2 block w-full text-xs text-[#263238]"
-          />
-        </div>
-
-        {error ? (
-          <p
-            role="alert"
-            className="mt-3 rounded-xl border border-[#D98E8E] bg-[#FDF1F1] px-3 py-2 text-xs font-medium text-[#9F3333]"
-          >
-            {error}
+      <div className="max-h-[90dvh] space-y-4 overflow-y-auto p-5 sm:p-7">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-medium text-[#6C777C]">
+            Booking ID:{" "}
+            <span className="font-mono font-semibold text-[#263238]">
+              {bookingId}
+            </span>
           </p>
-        ) : null}
-
-        <div className="mt-5 space-y-2.5">
-          <button
-            data-autofocus=""
-            type="button"
-            disabled={!proofFile || uploading}
-            onClick={handleConfirmUpload}
-            className="inline-flex min-h-[50px] w-full cursor-pointer items-center justify-center rounded-[15px] bg-[#3979A5] px-6 text-[15px] font-semibold text-white transition-colors hover:bg-[#2E668D] disabled:opacity-50"
-          >
-            {uploading ? "Uploading Receipt..." : "Submit Payment Receipt"}
-          </button>
-
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center rounded-[15px] border border-[#5B8FB3] bg-[#F6FAFC] px-6 text-[14px] font-semibold text-[#263238] hover:bg-white"
+            className="inline-flex min-h-11 cursor-pointer items-center rounded-xl border border-[#5B8FB3] bg-[#F6FAFC] px-3.5 text-xs font-semibold text-[#263238] hover:bg-white"
           >
             Back
           </button>
         </div>
+
+        <QrisPanel amount={totalPrice} config={paymentConfig} />
+        <ProofForm onSubmitProof={onSubmitProof} />
       </div>
     </DialogShell>
   );

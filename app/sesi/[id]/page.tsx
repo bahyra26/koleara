@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input, Textarea } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
@@ -16,11 +16,11 @@ import { formatIdr, formatWibDateTime } from "@/lib/formatters";
 import { isSafeHttpsUrl } from "@/lib/validators";
 
 const TIMELINE_STEPS: Array<{ key: string; label: string }> = [
-  { key: "requested", label: "Diajukan" },
-  { key: "accepted", label: "Diterima Tutor" },
-  { key: "paid", label: "Pembayaran Lunas" },
-  { key: "tutor_marked_done", label: "Sesi Selesai" },
-  { key: "completed", label: "Terkonfirmasi" },
+  { key: "requested", label: "Requested" },
+  { key: "accepted", label: "Tutor Accepted" },
+  { key: "paid", label: "Escrow Paid" },
+  { key: "tutor_marked_done", label: "Session Held" },
+  { key: "completed", label: "Confirmed" },
 ];
 
 function getStepIndex(status: BookingStatus): number {
@@ -44,13 +44,13 @@ function getStepIndex(status: BookingStatus): number {
 function difficultyLabel(tier?: DifficultyTier): string {
   switch (tier) {
     case "basic":
-      return "Dasar (Butuh penjelasan dari awal)";
+      return "Foundational (Step-by-step concept walkthrough)";
     case "intermediate":
-      return "Menengah (Sudah paham dasar, macet di latihan)";
+      return "Intermediate (Understand basics, stuck on problem sets)";
     case "exam_prep":
-      return "Persiapan ETS/EAS (Bedah soal & strategi)";
+      return "ETS / EAS Exam Prep (Past papers & strategy)";
     default:
-      return "Standar";
+      return "Standard";
   }
 }
 
@@ -66,11 +66,11 @@ function formatWhatsappHref(wa: string, message: string): string {
 
 function formatCountdown(targetMs: number, nowMs: number): string {
   const diff = targetMs - nowMs;
-  if (diff <= 0) return "Waktu pembayaran habis";
+  if (diff <= 0) return "Payment window expired";
   const totalMinutes = Math.floor(diff / 60_000);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  return `${hours} jam ${minutes} menit tersisa`;
+  return `${hours}h ${minutes}m remaining`;
 }
 
 function SessionTrackerContent() {
@@ -87,6 +87,7 @@ function SessionTrackerContent() {
   const declineSession = useMutation(api.bookings.declineSession);
   const updateMeetingLink = useMutation(api.bookings.updateMeetingLink);
   const markTutorDone = useMutation(api.bookings.markTutorDone);
+  const disputeSession = useMutation(api.bookings.disputeSession);
   const cancelSession = useMutation(api.bookings.cancelSession);
   const confirmAndReview = useMutation(api.bookings.confirmAndReviewSession);
 
@@ -95,6 +96,8 @@ function SessionTrackerContent() {
   const [declineReason, setDeclineReason] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [showCancelBox, setShowCancelBox] = useState(false);
+  const [disputeReason, setDisputeReason] = useState("");
+  const [showDisputeBox, setShowDisputeBox] = useState(false);
 
   const [clarityRating, setClarityRating] = useState<number>(5);
   const [pacingRating, setPacingRating] = useState<number>(5);
@@ -116,28 +119,27 @@ function SessionTrackerContent() {
 
   if (!hydrated) {
     return (
-      <div className="py-12 text-center text-sm text-[#5B686D]">
-        Memuat detail sesi...
-      </div>
+      <Card>
+        <p className="text-sm text-[#4A5960]">Loading session room...</p>
+      </Card>
     );
   }
 
   if (!user || !sessionToken) {
     return (
       <div className="mx-auto max-w-lg py-10">
-        <Card className="space-y-4 rounded-[26px] border-[#CBD6DE] p-6 text-center">
+        <Card className="space-y-4 text-center">
           <h1 className="text-xl font-semibold text-[#263238]">
-            Login Diperlukan
+            Sign-In Required
           </h1>
-          <p className="text-sm text-[#5B686D]">
-            Silakan login menggunakan email ITS Anda untuk membuka pelacak sesi
-            ini.
+          <p className="text-sm text-[#4A5960]">
+            Sign in with your ITS student email to view this session room.
           </p>
           <Link
             href={`/login?next=${encodeURIComponent(`/sesi/${bookingId}`)}`}
-            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#285B7B] px-6 text-sm font-semibold text-white"
+            className={buttonClasses()}
           >
-            Login Sekarang
+            Sign In Now
           </Link>
         </Card>
       </div>
@@ -146,36 +148,43 @@ function SessionTrackerContent() {
 
   if (detail === undefined) {
     return (
-      <div className="py-12 text-center text-sm text-[#5B686D]">
-        Memuat data sesi dari Convex...
-      </div>
+      <Card>
+        <p className="text-sm text-[#4A5960]">
+          Fetching live session status...
+        </p>
+      </Card>
     );
   }
 
   if (detail === null) {
     return (
       <div className="mx-auto max-w-lg py-10">
-        <Card className="space-y-4 rounded-[26px] border-[#CBD6DE] p-6 text-center">
+        <Card className="space-y-4 text-center">
           <h1 className="text-xl font-semibold text-[#263238]">
-            Sesi Tidak Ditemukan
+            Session Not Found
           </h1>
-          <p className="text-sm text-[#5B686D]">
-            Sesi tidak tersedia atau akun Anda tidak terdaftar sebagai peserta
-            sesi ini.
+          <p className="text-sm text-[#4A5960]">
+            This session does not exist or your account is not a registered
+            participant.
           </p>
-          <Link
-            href="/sesi"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#3979A5] px-5 text-sm font-semibold text-white"
-          >
-            Kembali ke Daftar Sesi
+          <Link href="/sesi" className={buttonClasses()}>
+            Back to My Sessions
           </Link>
         </Card>
       </div>
     );
   }
 
-  const { booking, payment, tutor, learner, course, review, tutorWhatsapp, learnerWhatsapp } =
-    detail;
+  const {
+    booking,
+    payment,
+    tutor,
+    learner,
+    course,
+    review,
+    tutorWhatsapp,
+    learnerWhatsapp,
+  } = detail;
   const isLearner = booking.learnerId === user.id;
   const isTutor = tutor.userId === user.id;
   const stepIndex = getStepIndex(booking.status);
@@ -188,9 +197,13 @@ function SessionTrackerContent() {
     booking.status === "offered" ||
     booking.status === "accepted" ||
     booking.status === "paid";
+  const canDispute =
+    (isLearner || isTutor) &&
+    (booking.status === "paid" || booking.status === "tutor_marked_done");
+  const sessionHasStarted = nowMs >= booking.startAt;
   const canLearnerReview =
     isLearner &&
-    !review &&
+    !(review && booking.status === "completed") &&
     (booking.status === "paid" ||
       booking.status === "tutor_marked_done" ||
       booking.status === "completed");
@@ -210,7 +223,7 @@ function SessionTrackerContent() {
     }
     setFeedback({
       tone: "neutral",
-      text: "Permintaan sesi diterima! Menunggu pembayaran dari learner.",
+      text: "Session request accepted. Waiting for the student to complete escrow payment.",
     });
   };
 
@@ -227,7 +240,7 @@ function SessionTrackerContent() {
       setFeedback({ tone: "emphasis", text: res.error });
       return;
     }
-    setFeedback({ tone: "neutral", text: "Permintaan sesi telah ditolak." });
+    setFeedback({ tone: "neutral", text: "Session request declined." });
   };
 
   const handleSaveMeetingLink = async (e: FormEvent) => {
@@ -246,7 +259,7 @@ function SessionTrackerContent() {
     }
     setFeedback({
       tone: "neutral",
-      text: "Link meeting / lokasi temu berhasil diperbarui.",
+      text: "Meeting link or campus spot updated.",
     });
   };
 
@@ -264,7 +277,7 @@ function SessionTrackerContent() {
     }
     setFeedback({
       tone: "neutral",
-      text: "Sesi ditandai selesai. Jika learner tidak merespons dalam 24 jam, sesi akan otomatis selesai dan honor siap dicairkan.",
+      text: "Session marked as held. If the student does not respond within 24 hours, completion confirms automatically.",
     });
   };
 
@@ -284,7 +297,28 @@ function SessionTrackerContent() {
     setShowCancelBox(false);
     setFeedback({
       tone: "neutral",
-      text: `Sesi dibatalkan. ${res.data.refundReason}`,
+      text: `Session cancelled. ${res.data.refundReason}`,
+    });
+  };
+
+  const handleDispute = async () => {
+    setBusyAction("dispute");
+    setFeedback(null);
+    const res = await disputeSession({
+      bookingId: booking.id,
+      sessionToken,
+      reason: disputeReason.trim(),
+    });
+    setBusyAction(null);
+    if (!res.ok) {
+      setFeedback({ tone: "emphasis", text: res.error });
+      return;
+    }
+    setShowDisputeBox(false);
+    setDisputeReason("");
+    setFeedback({
+      tone: "neutral",
+      text: "Issue reported. Automatic payout has been frozen pending KOLEARA Admin review.",
     });
   };
 
@@ -306,7 +340,7 @@ function SessionTrackerContent() {
     }
     setFeedback({
       tone: "neutral",
-      text: "Terima kasih! Sesi terkonfirmasi selesai, ulasan dipublikasikan, dan honor tutor siap dicairkan.",
+      text: "Session progress confirmed and review saved.",
     });
   };
 
@@ -315,16 +349,16 @@ function SessionTrackerContent() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/sesi"
-          className="inline-flex items-center gap-2 text-sm font-medium text-[#285B7B] hover:underline"
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-[#285B7B] underline underline-offset-4 hover:text-[#1E4761]"
         >
-          ← Kembali ke Sesi Saya
+          Back to My Sessions
         </Link>
         {booking.conversationId ? (
           <Link
             href={`/chat/${booking.conversationId}`}
-            className="inline-flex min-h-10 items-center rounded-xl border border-[#CBD6DE] bg-white px-4 text-xs font-semibold text-[#285B7B] hover:bg-[#EAF2F7]"
+            className={buttonClasses({ variant: "outline", size: "sm" })}
           >
-            Buka Chat dengan {isLearner ? tutor.name : learner.name}
+            Chat with {isLearner ? tutor.name : learner.name}
           </Link>
         ) : null}
       </div>
@@ -335,40 +369,39 @@ function SessionTrackerContent() {
         </Notice>
       ) : null}
 
-      {/* Header & Progress Timeline */}
-      <Card className="space-y-5 rounded-[26px] border-[#CBD6DE] p-6">
+      <Card className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="solid" className="bg-[#285B7B] border-[#285B7B]">
-                {booking.status.replace(/_/g, " ").toUpperCase()}
-              </Badge>
-              <Badge variant="outline">
-                Escrow: {booking.escrowStatus ?? "none"}
-              </Badge>
-              {(booking.sessionCount ?? 1) > 1 ? (
-                <Badge variant="outline">
-                  Progres: {booking.completedSessionsCount ?? 0}/
-                  {booking.sessionCount} sesi
-                </Badge>
-              ) : null}
-              <span className="font-mono text-xs text-[#5B686D]">
-                {booking.id}
-              </span>
-            </div>
+          <div className="space-y-1.5">
             <h1 className="text-xl font-semibold text-[#263238] sm:text-2xl">
-              {course.name} — {booking.topic}
+              {course.name}: {booking.topic}
             </h1>
-            <p className="text-sm text-[#5B686D]">
-              Jadwal: <strong>{formatWibDateTime(booking.startAt)}</strong> •{" "}
-              {booking.sessionCount ?? 1} sesi × {booking.durationMinutes} menit •{" "}
-              <strong>{formatIdr(booking.price)}</strong>
+            <p className="text-sm text-[#4A5960] tabular-nums">
+              Schedule: <strong>{formatWibDateTime(booking.startAt)}</strong> ·{" "}
+              {booking.sessionCount ?? 1} session(s) x {booking.durationMinutes}{" "}
+              min · <strong>{formatIdr(booking.price)}</strong>
             </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="solid">
+              {booking.status.replace(/_/g, " ").toUpperCase()}
+            </Badge>
+            <Badge variant="outline">
+              Escrow: {booking.escrowStatus ?? "none"}
+            </Badge>
+            {(booking.sessionCount ?? 1) > 1 ? (
+              <Badge variant="default" className="tabular-nums">
+                Progress: {booking.completedSessionsCount ?? 0}/
+                {booking.sessionCount} sessions
+              </Badge>
+            ) : null}
+            <span className="font-mono text-xs text-[#4A5960]">
+              {booking.id}
+            </span>
           </div>
         </div>
 
         {stepIndex >= 0 ? (
-          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <ol className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
             {TIMELINE_STEPS.map((step, idx) => {
               const reached = idx <= stepIndex;
               return (
@@ -376,11 +409,11 @@ function SessionTrackerContent() {
                   key={step.key}
                   className={`rounded-xl border px-3 py-2.5 text-xs font-semibold ${
                     reached
-                      ? "border-[#3979A5] bg-[#EAF2F7] text-[#285B7B]"
-                      : "border-[#E3E7E9] bg-[#F8FAFB] text-[#8E999E]"
+                      ? "border-[#285B7B] bg-[#EAF2F7] text-[#285B7B]"
+                      : "border-[#CBD6DE] bg-[#F8FAFC] text-[#5C6B73]"
                   }`}
                 >
-                  <span className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white text-[11px] font-bold">
+                  <span className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white text-[11px] font-bold text-[#285B7B] tabular-nums">
                     {idx + 1}
                   </span>
                   {step.label}
@@ -388,77 +421,85 @@ function SessionTrackerContent() {
               );
             })}
           </ol>
+        ) : booking.status === "disputed" ? (
+          <Notice tone="emphasis" title="Escrow Frozen Under Admin Review">
+            Automatic payout is paused while KOLEARA Admin investigates this
+            session report.
+            {booking.declineReason ? ` Report: ${booking.declineReason}` : ""}
+          </Notice>
         ) : (
           <Notice tone="neutral">
-            Sesi ini berakhir dengan status <strong>{booking.status}</strong>.
-            {booking.declineReason ? ` Catatan: ${booking.declineReason}` : ""}
+            This booking closed with status <strong>{booking.status}</strong>.
+            {booking.declineReason ? ` Note: ${booking.declineReason}` : ""}
           </Notice>
         )}
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {/* Payment CTA when accepted */}
           {booking.status === "accepted" && isLearner ? (
-            <Card className="space-y-4 rounded-[24px] border-[#F59E0B] bg-[#FFFBEB] p-6">
+            <Card className="space-y-4 border-[#D97706] bg-[#FFFBEB]">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-semibold text-[#92400E]">
-                    Selesaikan Pembayaran QRIS
+                  <h2 className="text-lg font-semibold text-[#78350F]">
+                    Complete QRIS Escrow Payment
                   </h2>
                   <p className="mt-1 text-sm text-[#78350F]">
                     {payment?.status === "pending_verification"
-                      ? "Bukti pembayaran Anda sudah diterima dan sedang diverifikasi admin KOLEARA."
+                      ? "Your transfer receipt has been received and is awaiting admin verification."
                       : payment?.status === "rejected"
-                        ? `Bukti sebelumnya ditolak: ${payment.rejectionReason ?? "Silakan unggah ulang bukti transfer yang jelas."}`
-                        : "Transfer sesuai nominal ke QRIS statis KOLEARA dan unggah bukti agar jadwal terkunci."}
+                        ? `Previous receipt rejected: ${payment.rejectionReason ?? "Please upload a clear transfer screenshot."}`
+                        : "Transfer the exact session amount to KOLEARA QRIS and upload your receipt to lock this schedule."}
                   </p>
                 </div>
                 {booking.paymentDeadlineAt ? (
-                  <Badge variant="outline" className="border-[#D97706] text-[#92400E]">
+                  <Badge
+                    variant="outline"
+                    className="border-[#D97706] text-[#78350F] tabular-nums"
+                  >
                     {formatCountdown(booking.paymentDeadlineAt, nowMs)}
                   </Badge>
                 ) : null}
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <Link href={`/pembayaran/${booking.id}`}>
-                  <Button className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]">
-                    {payment?.status === "pending_verification"
-                      ? "Lihat Status Pembayaran"
-                      : "Bayar Sekarang via QRIS"}
-                  </Button>
+                <Link
+                  href={`/pembayaran/${booking.id}`}
+                  className={buttonClasses()}
+                >
+                  {payment?.status === "pending_verification"
+                    ? "View Payment Status"
+                    : "Pay Now via QRIS"}
                 </Link>
                 {booking.paymentDeadlineAt ? (
                   <span className="text-xs text-[#78350F]">
-                    Batas akhir: {formatWibDateTime(booking.paymentDeadlineAt)}
+                    Deadline: {formatWibDateTime(booking.paymentDeadlineAt)}
                   </span>
                 ) : null}
               </div>
             </Card>
           ) : null}
 
-          {/* Privacy-Gated Meeting Link & WhatsApp */}
-          <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
-            <div className="flex items-center justify-between gap-2">
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-[#263238]">
-                Akses Pertemuan &amp; Kontak WhatsApp
+                Meeting Access &amp; WhatsApp Coordination
               </h2>
               <Badge variant={canRevealContact ? "solid" : "muted"}>
-                {canRevealContact ? "Terbuka" : "Terkunci hingga Lunas"}
+                {canRevealContact ? "Unlocked" : "Locked Until Paid"}
               </Badge>
             </div>
 
             {canRevealContact ? (
               <div className="space-y-4">
-                <div className="rounded-xl border border-[#CBD6DE] bg-[#F8FAFB] p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#5B686D]">
+                <div className="rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-4">
+                  <p className="text-xs font-semibold text-[#4A5960]">
                     {booking.meetingMode === "offline_its"
-                      ? "Lokasi Pertemuan Kampus ITS"
-                      : "Link Meeting Online"}
+                      ? "ITS Campus Meeting Spot"
+                      : "Online Meeting Link"}
                   </p>
                   {booking.meetingLink ? (
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2.5">
                       <p className="break-all text-sm font-semibold text-[#285B7B]">
                         {booking.meetingLink}
                       </p>
@@ -467,16 +508,16 @@ function SessionTrackerContent() {
                           href={booking.meetingLink}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex min-h-9 items-center rounded-lg bg-[#3979A5] px-3.5 text-xs font-semibold text-white hover:bg-[#285B7B]"
+                          className={buttonClasses({ size: "sm" })}
                         >
-                          Buka Link ↗
+                          Join Meeting
                         </a>
                       ) : null}
                     </div>
                   ) : (
-                    <p className="mt-1 text-sm text-[#5B686D]">
-                      Tutor belum mengisi link meeting / lokasi temu. Anda dapat
-                      menghubungi tutor via WhatsApp atau Chat.
+                    <p className="mt-1 text-sm text-[#4A5960]">
+                      The tutor has not posted a meeting link or campus spot
+                      yet. Reach out via WhatsApp or Chat below.
                     </p>
                   )}
                 </div>
@@ -486,13 +527,13 @@ function SessionTrackerContent() {
                     <a
                       href={formatWhatsappHref(
                         tutorWhatsapp,
-                        `Halo Kak ${tutor.name}, saya ${learner.name} dari KOLEARA untuk sesi ${course.name} (${booking.topic}).`
+                        `Hello ${tutor.name}, I am ${learner.name} from KOLEARA regarding our ${course.name} (${booking.topic}) session.`
                       )}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#166534] px-5 text-sm font-semibold text-white hover:bg-[#14532D]"
                     >
-                      Hubungi Tutor via WhatsApp ({tutorWhatsapp})
+                      Contact Tutor on WhatsApp ({tutorWhatsapp})
                     </a>
                   ) : null}
 
@@ -500,36 +541,34 @@ function SessionTrackerContent() {
                     <a
                       href={formatWhatsappHref(
                         learnerWhatsapp,
-                        `Halo ${learner.name}, saya ${tutor.name} (Tutor KOLEARA) untuk sesi ${course.name} (${booking.topic}).`
+                        `Hello ${learner.name}, I am ${tutor.name} (KOLEARA Tutor) regarding our ${course.name} (${booking.topic}) session.`
                       )}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#166534] px-5 text-sm font-semibold text-white hover:bg-[#14532D]"
                     >
-                      Hubungi Learner via WhatsApp ({learnerWhatsapp})
+                      Contact Student on WhatsApp ({learnerWhatsapp})
                     </a>
                   ) : null}
                 </div>
               </div>
             ) : (
               <Notice tone="neutral">
-                Demi privasi (Kebijakan KOLEARA), nomor WhatsApp dan link
-                meeting hanya dibuka otomatis setelah pembayaran diverifikasi
-                lunas.
+                For privacy protection, WhatsApp numbers and meeting links unlock
+                automatically once escrow payment is verified.
               </Notice>
             )}
 
-            {/* Tutor can set or update meeting link */}
             {isTutor &&
             (booking.status === "accepted" || booking.status === "paid") ? (
               <form
                 onSubmit={handleSaveMeetingLink}
-                className="space-y-3 border-t border-neutral-200 pt-4"
+                className="space-y-3 border-t border-[#E3EAEE] pt-4"
               >
                 <Input
                   id="session-meeting-link"
-                  label="Atur Link Google Meet / Zoom atau Lokasi Kampus ITS"
-                  placeholder="https://meet.google.com/xxx-yyyy-zzz atau Perpustakaan ITS Lt. 2"
+                  label="Set Google Meet / Zoom HTTPS URL or ITS Campus Spot"
+                  placeholder="https://meet.google.com/xxx-yyyy-zzz or ITS Central Library 2nd Floor"
                   value={meetingLinkInput}
                   onChange={(e) => setMeetingLinkInput(e.target.value)}
                   required
@@ -540,42 +579,37 @@ function SessionTrackerContent() {
                   disabled={busyAction === "link"}
                 >
                   {busyAction === "link"
-                    ? "Menyimpan..."
-                    : "Simpan Link / Lokasi"}
+                    ? "Saving..."
+                    : "Save Link or Location"}
                 </Button>
               </form>
             ) : null}
           </Card>
 
-          {/* Tutor Request Controls */}
           {isTutor && booking.status === "requested" ? (
-            <Card className="space-y-4 rounded-[24px] border-[#3979A5] bg-[#F5FAFD] p-6">
+            <Card className="space-y-4 bg-[#F5F9FC]">
               <h2 className="text-lg font-semibold text-[#263238]">
-                Keputusan Tutor
+                Respond to Session Request
               </h2>
               <Input
                 id="accept-meeting-link"
-                label="Link Meeting / Lokasi Awal (Opsional)"
-                placeholder="https://meet.google.com/..."
+                label="Initial Meeting Link or Campus Spot (Optional)"
+                placeholder="https://meet.google.com/... or ITS Central Library"
                 value={meetingLinkInput}
                 onChange={(e) => setMeetingLinkInput(e.target.value)}
               />
               <div className="flex flex-wrap gap-3">
-                <Button
-                  onClick={handleAccept}
-                  disabled={busyAction !== null}
-                  className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
-                >
+                <Button onClick={handleAccept} disabled={busyAction !== null}>
                   {busyAction === "accept"
-                    ? "Memproses..."
-                    : "Terima Permintaan Sesi"}
+                    ? "Accepting..."
+                    : "Accept Session Request"}
                 </Button>
               </div>
-              <div className="space-y-2 border-t border-[#D3E3EE] pt-4">
+              <div className="space-y-2.5 border-t border-[#CBD6DE] pt-4">
                 <Input
                   id="decline-reason"
-                  label="Alasan Penolakan (jika menolak)"
-                  placeholder="Contoh: Jadwal bentrok dengan praktikum lab"
+                  label="Reason for Declining (Optional)"
+                  placeholder="e.g. Schedule conflict with lab session"
                   value={declineReason}
                   onChange={(e) => setDeclineReason(e.target.value)}
                 />
@@ -585,195 +619,192 @@ function SessionTrackerContent() {
                   onClick={handleDecline}
                   disabled={busyAction !== null}
                 >
-                  {busyAction === "decline" ? "Menolak..." : "Tolak Permintaan"}
+                  {busyAction === "decline" ? "Declining..." : "Decline Request"}
                 </Button>
               </div>
             </Card>
           ) : null}
 
-          {/* Tutor Mark Session Done */}
           {isTutor && booking.status === "paid" ? (
-            <Card className="space-y-3 rounded-[24px] border-[#CBD6DE] p-6">
+            <Card className="space-y-3">
               <h2 className="text-lg font-semibold text-[#263238]">
-                Sesi Sudah Selesai Dilaksanakan?
+                Mark Tutoring Session as Held
               </h2>
-              <p className="text-sm text-[#5B686D]">
-                Tandai sesi selesai setelah pembelajaran berakhir. Learner akan
-                diminta mengonfirmasi &amp; memberi ulasan; jika tidak merespons
-                dalam 24 jam, sesi otomatis selesai dan honor masuk antrean
-                pencairan.
+              <p className="text-sm text-[#4A5960]">
+                {sessionHasStarted
+                  ? "Mark the session held once tutoring finishes. The student can confirm and leave a review; if there is no response within 24 hours, completion confirms automatically."
+                  : `This button unlocks once the scheduled session time (${formatWibDateTime(booking.startAt)}) begins.`}
               </p>
               <Button
                 onClick={handleMarkDone}
-                disabled={busyAction !== null}
-                className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
+                disabled={!sessionHasStarted || busyAction !== null}
               >
                 {busyAction === "done"
-                  ? "Menyimpan..."
-                  : "Tandai Sesi Selesai"}
+                  ? "Updating..."
+                  : "Mark Session as Held"}
               </Button>
             </Card>
           ) : null}
 
-          {/* Learner Confirm & Review Form (Brief F10) */}
           {canLearnerReview ? (
-            <Card className="space-y-4 rounded-[24px] border-[#3979A5] bg-white p-6">
+            <Card className="space-y-4">
               <div>
-                <Badge variant="outline" className="border-[#3979A5] text-[#285B7B]">
-                  Konfirmasi &amp; Ulasan 1 Langkah
-                </Badge>
-                <h2 className="mt-2 text-lg font-semibold text-[#263238]">
-                  Konfirmasi Sesi Selesai &amp; Nilai Tutor
+                <h2 className="text-lg font-semibold text-[#263238]">
+                  Confirm Session Completion &amp; Rate {tutor.name}
                 </h2>
-                <p className="text-sm text-[#5B686D]">
-                  Mengonfirmasi penyelesaian sesi akan membuka pencairan honor
-                  escrow untuk {tutor.name}.
+                <p className="mt-1 text-sm text-[#4A5960]">
+                  {(booking.sessionCount ?? 1) > 1
+                    ? `Confirming advances your package progress (${booking.completedSessionsCount ?? 0}/${booking.sessionCount} completed). Escrow releases after the final session.`
+                    : `Confirming completion unlocks tutor payout from escrow for ${tutor.name}.`}
                 </p>
               </div>
 
               <form onSubmit={handleSubmitReview} className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <p className="text-sm font-medium text-[#263238]">
-                      Kejelasan Konsep (1–5)
-                    </p>
-                    <div className="flex gap-1.5">
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-medium text-[#263238]">
+                      Concept Clarity (1 to 5)
+                    </legend>
+                    <div className="flex gap-2">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <button
                           key={star}
                           type="button"
+                          aria-label={`Concept clarity ${star} out of 5`}
+                          aria-pressed={clarityRating === star}
                           onClick={() => setClarityRating(star)}
-                          className={`h-10 w-10 cursor-pointer rounded-xl border text-sm font-semibold transition-colors ${
+                          className={`h-11 w-11 rounded-xl border text-sm font-semibold transition-colors tabular-nums ${
                             star <= clarityRating
                               ? "border-[#285B7B] bg-[#285B7B] text-white"
-                              : "border-[#CBD6DE] bg-white text-[#5B686D]"
+                              : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
                           }`}
                         >
                           {star}
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </fieldset>
 
-                  <div className="space-y-2">
-                    <p className="text-sm font-medium text-[#263238]">
-                      Ritme &amp; Kenyamanan Belajar (1–5)
-                    </p>
-                    <div className="flex gap-1.5">
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-medium text-[#263238]">
+                      Session Pacing (1 to 5)
+                    </legend>
+                    <div className="flex gap-2">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <button
                           key={star}
                           type="button"
+                          aria-label={`Session pacing ${star} out of 5`}
+                          aria-pressed={pacingRating === star}
                           onClick={() => setPacingRating(star)}
-                          className={`h-10 w-10 cursor-pointer rounded-xl border text-sm font-semibold transition-colors ${
+                          className={`h-11 w-11 rounded-xl border text-sm font-semibold transition-colors tabular-nums ${
                             star <= pacingRating
                               ? "border-[#3979A5] bg-[#3979A5] text-white"
-                              : "border-[#CBD6DE] bg-white text-[#5B686D]"
+                              : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
                           }`}
                         >
                           {star}
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </fieldset>
                 </div>
 
                 <Textarea
                   id="session-review-text"
-                  label="Ulasan Singkat (Opsional)"
-                  placeholder="Apa yang paling membantu dari penjelasan tutor hari ini?"
+                  label="Written Feedback (Optional)"
+                  placeholder="What part of the tutor's explanation helped you most today?"
                   rows={3}
                   value={reviewText}
                   onChange={(e) => setReviewText(e.target.value)}
                 />
 
-                <Button
-                  type="submit"
-                  disabled={busyAction !== null}
-                  className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
-                >
+                <Button type="submit" disabled={busyAction !== null}>
                   {busyAction === "review"
-                    ? "Mengirim Konfirmasi..."
-                    : "Konfirmasi Selesai & Kirim Ulasan"}
+                    ? "Submitting Confirmation..."
+                    : "Confirm Session & Submit Review"}
                 </Button>
               </form>
             </Card>
           ) : null}
 
-          {/* Submitted Review Display */}
           {review ? (
-            <Card className="space-y-2 rounded-[24px] border-[#CBD6DE] bg-[#F8FAFB] p-6">
+            <Card className="space-y-2 bg-[#F8FAFC]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-[#263238]">
-                  Ulasan Sesi Terkirim
+                  Submitted Session Review
                 </h2>
-                <span className="text-xs font-semibold text-[#285B7B]">
-                  Kejelasan {review.clarityRating}/5 • Ritme {review.pacingRating}/5
+                <span className="text-xs font-semibold text-[#285B7B] tabular-nums">
+                  Clarity {review.clarityRating}/5 · Pacing{" "}
+                  {review.pacingRating}/5
                 </span>
               </div>
               {review.reviewText ? (
-                <p className="text-sm text-[#5B686D]">
+                <p className="text-sm text-[#4A5960]">
                   &ldquo;{review.reviewText}&rdquo;
                 </p>
               ) : (
-                <p className="text-xs text-[#5B686D]">
-                  Rating tercatat tanpa komentar tambahan.
+                <p className="text-xs text-[#4A5960]">
+                  Numeric rating recorded without written comments.
                 </p>
               )}
             </Card>
           ) : null}
         </div>
 
-        {/* Right Sidebar: Pre-Session Brief & Cancellation */}
         <aside className="space-y-6">
-          <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-5">
+          <Card className="space-y-4">
             <h2 className="text-base font-semibold text-[#263238]">
               Pre-Session Brief
             </h2>
             <dl className="space-y-3 text-sm">
               <div>
-                <dt className="text-xs text-[#5B686D]">Tutor</dt>
+                <dt className="text-xs text-[#4A5960]">Tutor</dt>
                 <dd className="font-semibold text-[#263238]">
-                  <Link href={`/tutor/${tutor.id}`} className="hover:text-[#3979A5] hover:underline">
+                  <Link
+                    href={`/tutor/${tutor.id}`}
+                    className="underline underline-offset-4 hover:text-[#285B7B]"
+                  >
                     {tutor.name}
                   </Link>{" "}
                   ({tutor.department})
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-[#5B686D]">Learner</dt>
+                <dt className="text-xs text-[#4A5960]">Student</dt>
                 <dd className="font-medium text-[#263238]">
                   {learner.name}
                   {learner.department ? ` (${learner.department})` : ""}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-[#5B686D]">Tingkat Kesulitan</dt>
+                <dt className="text-xs text-[#4A5960]">Difficulty Focus</dt>
                 <dd className="font-medium text-[#263238]">
                   {difficultyLabel(booking.difficultyTier)}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-[#5B686D]">Catatan Diagnostik</dt>
-                <dd className="mt-1 rounded-xl bg-[#F8FAFB] p-3 text-xs leading-relaxed text-[#263238]">
+                <dt className="text-xs text-[#4A5960]">Diagnostic Notes</dt>
+                <dd className="mt-1 rounded-xl bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#263238]">
                   {booking.diagnosticNotes ??
                     booking.brief ??
-                    "Tidak ada catatan tambahan."}
+                    "No additional diagnostic notes provided."}
                 </dd>
               </div>
             </dl>
           </Card>
 
           {canCancel ? (
-            <Card className="space-y-3 rounded-[24px] border-[#E7C6C6] bg-[#FFF9F9] p-5">
-              <h2 className="text-sm font-semibold text-[#7F2D2D]">
-                Kebijakan Pembatalan (12 Jam)
+            <Card className="space-y-3 border-[#D48A8A] bg-[#FDF3F3]">
+              <h2 className="text-sm font-semibold text-[#7A2727]">
+                12-Hour Cancellation Policy
               </h2>
-              <p className="text-xs leading-relaxed text-[#6E4444]">
-                Pembatalan oleh learner minimal <strong>12 jam sebelum sesi</strong>{" "}
-                berhak atas refund penuh. Pembatalan mendadak (&lt;12 jam) setelah
-                bayar tetap membayarkan honor ke tutor. Jika tutor yang membatalkan,
-                learner selalu mendapat refund penuh.
+              <p className="text-xs leading-relaxed text-[#7A2727]">
+                Student cancellations made at least{" "}
+                <strong>12 hours before start time</strong> qualify for a full
+                refund. Late student cancellations (&lt;12 hours) after payment
+                release compensation to the tutor. Tutor-initiated cancellations
+                always grant a full student refund.
               </p>
 
               {!showCancelBox ? (
@@ -782,18 +813,18 @@ function SessionTrackerContent() {
                   size="sm"
                   onClick={() => setShowCancelBox(true)}
                 >
-                  Batalkan Sesi Ini
+                  Cancel This Session
                 </Button>
               ) : (
                 <div className="space-y-2.5 pt-1">
                   <Input
                     id="cancel-reason"
-                    label="Alasan Pembatalan"
-                    placeholder="Contoh: Ada jadwal ujian susulan"
+                    label="Cancellation Reason"
+                    placeholder="e.g. Rescheduled campus exam"
                     value={cancelReason}
                     onChange={(e) => setCancelReason(e.target.value)}
                   />
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       onClick={handleCancel}
@@ -801,15 +832,71 @@ function SessionTrackerContent() {
                       className="bg-[#991B1B] border-[#991B1B] hover:bg-[#7F1D1D]"
                     >
                       {busyAction === "cancel"
-                        ? "Membatalkan..."
-                        : "Konfirmasi Batal"}
+                        ? "Cancelling..."
+                        : "Confirm Cancellation"}
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => setShowCancelBox(false)}
                     >
-                      Batal
+                      Keep Session
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Card>
+          ) : null}
+
+          {canDispute ? (
+            <Card className="space-y-3 border-[#CBD6DE] bg-[#F8FAFC]">
+              <h2 className="text-sm font-semibold text-[#263238]">
+                Escrow Issue Protection
+              </h2>
+              <p className="text-xs leading-relaxed text-[#4A5960]">
+                Tutor did not show up, ended early, or marked the session held
+                by mistake? Reporting an issue freezes the 24-hour auto-release
+                until KOLEARA Admin reviews it.
+              </p>
+
+              {!showDisputeBox ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowDisputeBox(true)}
+                >
+                  Report Session Issue
+                </Button>
+              ) : (
+                <div className="space-y-2.5 pt-1">
+                  <Textarea
+                    id="dispute-reason"
+                    label="Issue Details (10–500 characters)"
+                    placeholder="Describe what happened so KOLEARA Admin can verify and resolve escrow..."
+                    rows={3}
+                    value={disputeReason}
+                    onChange={(e) => setDisputeReason(e.target.value)}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      onClick={handleDispute}
+                      disabled={
+                        busyAction === "dispute" ||
+                        disputeReason.trim().length < 10
+                      }
+                      className="border-[#991B1B] bg-[#991B1B] hover:bg-[#7F1D1D]"
+                    >
+                      {busyAction === "dispute"
+                        ? "Freezing Escrow..."
+                        : "Freeze Escrow & Submit Report"}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowDisputeBox(false)}
+                    >
+                      Cancel
                     </Button>
                   </div>
                 </div>
@@ -826,9 +913,9 @@ export default function SessionTrackerPage() {
   return (
     <Suspense
       fallback={
-        <div className="py-12 text-center text-sm text-[#5B686D]">
-          Memuat detail sesi...
-        </div>
+        <Card>
+          <p className="text-sm text-[#4A5960]">Loading session room...</p>
+        </Card>
       }
     >
       <SessionTrackerContent />

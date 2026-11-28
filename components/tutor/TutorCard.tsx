@@ -67,14 +67,14 @@ export function TutorCard({ result, activeCourseId }: TutorCardProps) {
       {/* Price + Rating + CTA */}
       <div className="mt-5 px-2 pb-1">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="text-[18px] font-bold tracking-tight text-[#1E272C]">
+          <p className="text-[18px] font-bold tracking-tight text-[#1E272C] tabular-nums">
             {formatIdr(tutor.hourlyRate)}{" "}
             <span className="text-[12px] font-normal text-[#9AA4A9]">
               / hour
             </span>
           </p>
 
-          <div className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#9AA4A9]">
+          <div className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#9AA4A9] tabular-nums">
             <svg
               width="14"
               height="14"

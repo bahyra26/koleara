@@ -7,8 +7,10 @@ import {
   mapTutorDoc,
   resolveSessionUser,
 } from "./lib/auth";
+import { validateStoredUpload } from "./lib/storageValidation";
 import { badgeValidator } from "./schema";
 import {
+  bookingObjectValidator,
   escapeHtml,
   paymentObjectValidator,
   payoutObjectValidator,
@@ -96,7 +98,7 @@ export const approveTutorApplication = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Akses admin tidak valid.",
+        error: "Invalid administrator access.",
       };
     }
 
@@ -109,7 +111,7 @@ export const approveTutorApplication = mutation({
       return {
         ok: false as const,
         code: "NOT_FOUND",
-        error: "Pengajuan tutor tidak ditemukan.",
+        error: "Tutor application not found.",
       };
     }
 
@@ -117,7 +119,7 @@ export const approveTutorApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_STATE",
-        error: "Pengajuan tutor ini sudah diputuskan sebelumnya.",
+        error: "This tutor application has already been reviewed.",
       };
     }
 
@@ -130,20 +132,20 @@ export const approveTutorApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Angkatan (cohort) harus berupa tahun bulat antara 2000–2035.",
+        error: "Cohort year must be an integer between 2000 and 2035.",
       };
     }
 
     const rawDept = (
       args.department ??
       application.department ??
-      "Teknik Informatika"
+      "Informatics Engineering"
     ).trim();
     if (rawDept.length < 2 || rawDept.length > 80) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Nama departemen wajib 2–80 karakter.",
+        error: "Department name must be 2–80 characters.",
       };
     }
 
@@ -167,7 +169,7 @@ export const approveTutorApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Pengajuan tidak memiliki mata kuliah aktif yang valid.",
+        error: "Application does not reference any active catalog course.",
       };
     }
 
@@ -276,8 +278,8 @@ export const approveTutorApplication = mutation({
     if (user) {
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: user.email,
-        subject: "[KOLEARA] Pengajuan Tutor Anda Disetujui!",
-        html: `<p>Halo ${escapeHtml(application.name)},</p><p>Selamat! Pengajuan tutor Anda telah diverifikasi (lencana: <strong>${badge === "asdos" ? "Verified Asdos" : "Verified Grade"}</strong>). Profil Anda kini tampil di pencarian tutor KOLEARA.</p>`,
+        subject: "[KOLEARA] Your Tutor Application Has Been Approved",
+        html: `<p>Hi ${escapeHtml(application.name)},</p><p>Your KOLEARA tutor application has been verified (badge: <strong>${badge === "asdos" ? "Verified TA" : "Verified Grade"}</strong>). Your profile is now live in Find Tutor.</p>`,
       });
     }
 
@@ -327,7 +329,7 @@ export const rejectTutorApplication = mutation({
 
     const reason =
       args.rejectionReason?.trim().slice(0, 300) ||
-      "Pengajuan belum memenuhi syarat verifikasi kompetensi ITS.";
+      "Application did not meet ITS course credential verification requirements.";
 
     await ctx.db.patch("tutorApplications", application._id, {
       status: "rejected",
@@ -344,8 +346,8 @@ export const rejectTutorApplication = mutation({
     if (user) {
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: user.email,
-        subject: "[KOLEARA] Pembaruan Pengajuan Tutor",
-        html: `<p>Halo ${escapeHtml(application.name)},</p><p>Mohon maaf, pengajuan tutor Anda belum dapat disetujui. Alasan: ${escapeHtml(reason)}</p><p>Anda dapat mengajukan ulang melalui halaman Jadi Tutor.</p>`,
+        subject: "[KOLEARA] Tutor Application Update",
+        html: `<p>Hi ${escapeHtml(application.name)},</p><p>Your tutor application could not be approved yet. Note: ${escapeHtml(reason)}</p><p>You may submit an updated application anytime via Become a Tutor.</p>`,
       });
     }
 
@@ -499,8 +501,15 @@ export const createPayoutBatch = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Akses admin diperlukan untuk mencairkan honor.",
+        error: "Administrator access is required to disburse tutor payouts.",
       };
+    }
+
+    if (args.proofStorageId) {
+      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
+      if (!check.ok) {
+        return check;
+      }
     }
 
     const tutor = await ctx.db
@@ -511,7 +520,7 @@ export const createPayoutBatch = mutation({
       return {
         ok: false as const,
         code: "TUTOR_NOT_FOUND",
-        error: "Tutor tidak ditemukan.",
+        error: "Tutor not found.",
       };
     }
 
@@ -531,7 +540,7 @@ export const createPayoutBatch = mutation({
       return {
         ok: false as const,
         code: "NO_ELIGIBLE_BOOKINGS",
-        error: "Tidak ada sesi yang siap dicairkan untuk tutor ini.",
+        error: "No completed sessions are ready for payout for this tutor.",
       };
     }
 
@@ -572,8 +581,8 @@ export const createPayoutBatch = mutation({
     if (tutorUser) {
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: tutorUser.email,
-        subject: `[KOLEARA] Honor Rp${totalAmount.toLocaleString("id-ID")} telah dicairkan`,
-        html: `<p>Halo ${escapeHtml(tutor.name)},</p><p>Honor untuk ${bookingIds.length} sesi sebesar <strong>Rp${totalAmount.toLocaleString("id-ID")}</strong> telah ditransfer oleh admin KOLEARA.</p>`,
+        subject: `[KOLEARA] Payout of Rp${totalAmount.toLocaleString("id-ID")} Disbursed`,
+        html: `<p>Hi ${escapeHtml(tutor.name)},</p><p>Your payout for ${bookingIds.length} completed session(s) totaling <strong>Rp${totalAmount.toLocaleString("id-ID")}</strong> has been disbursed by KOLEARA Admin.</p>`,
       });
     }
 
@@ -671,5 +680,221 @@ export const listPayouts = query({
         createdAt: row.createdAt,
       })),
     );
+  },
+});
+
+export const listDisputedBookings = query({
+  args: {
+    sessionToken: v.optional(v.string()),
+    adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
+  },
+  returns: v.array(
+    v.object({
+      booking: bookingObjectValidator,
+      learnerName: v.string(),
+      learnerEmail: v.string(),
+      tutorName: v.string(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const admin = await isAdminRequestAuthorized(ctx, {
+      sessionToken: args.sessionToken,
+      adminKey: args.adminKey,
+      nowMs: args.nowMs,
+    });
+    if (!admin.authorized) return [];
+
+    const rows = await ctx.db
+      .query("bookings")
+      .withIndex("by_status_and_createdAt", (q) => q.eq("status", "disputed"))
+      .order("desc")
+      .take(100);
+
+    return await Promise.all(
+      rows.map(async (row) => {
+        const [learner, tutor] = await Promise.all([
+          ctx.db
+            .query("users")
+            .withIndex("by_appId", (q) => q.eq("appId", row.learnerId))
+            .first(),
+          ctx.db
+            .query("tutors")
+            .withIndex("by_appId", (q) => q.eq("appId", row.tutorId))
+            .first(),
+        ]);
+        return {
+          booking: {
+            id: row.appId,
+            conversationId: row.conversationId,
+            learnerId: row.learnerId,
+            tutorId: row.tutorId,
+            courseId: row.courseId,
+            topic: row.topic,
+            startAt: row.startAt,
+            durationMinutes: row.durationMinutes,
+            sessionCount: row.sessionCount,
+            completedSessionsCount: row.completedSessionsCount,
+            price: row.price,
+            meetingMode: row.meetingMode,
+            brief: row.brief,
+            difficultyTier: row.difficultyTier,
+            diagnosticNotes: row.diagnosticNotes,
+            agreedNoJoki: row.agreedNoJoki,
+            meetingLink: row.meetingLink,
+            status: row.status,
+            escrowStatus: row.escrowStatus,
+            declineReason: row.declineReason,
+            paymentDeadlineAt: row.paymentDeadlineAt,
+            acceptedAt: row.acceptedAt,
+            paidAt: row.paidAt,
+            tutorMarkedDoneAt: row.tutorMarkedDoneAt,
+            completedAt: row.completedAt,
+            cancelledAt: row.cancelledAt,
+            cancelledBy: row.cancelledBy,
+            createdAt: row.createdAt,
+          },
+          learnerName: learner?.name ?? row.learnerId,
+          learnerEmail: learner?.email ?? "-",
+          tutorName: tutor?.name ?? row.tutorId,
+        };
+      }),
+    );
+  },
+});
+
+export const resolveDispute = mutation({
+  args: {
+    bookingId: v.string(),
+    resolution: v.union(v.literal("refund_learner"), v.literal("release_tutor")),
+    resolutionNote: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+    adminKey: v.optional(v.string()),
+  },
+  returns: serviceResultValidator(bookingObjectValidator),
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const admin = await isAdminRequestAuthorized(ctx, {
+      sessionToken: args.sessionToken,
+      adminKey: args.adminKey,
+      nowMs: now,
+    });
+    if (!admin.authorized) {
+      return {
+        ok: false as const,
+        code: "UNAUTHORIZED",
+        error: "Administrator access is required to resolve disputes.",
+      };
+    }
+
+    const booking = await ctx.db
+      .query("bookings")
+      .withIndex("by_appId", (q) => q.eq("appId", args.bookingId))
+      .first();
+    if (!booking) {
+      return {
+        ok: false as const,
+        code: "BOOKING_NOT_FOUND",
+        error: "Session not found.",
+      };
+    }
+    if (booking.status !== "disputed") {
+      return {
+        ok: false as const,
+        code: "INVALID_STATE",
+        error: "Only disputed sessions can be resolved here.",
+      };
+    }
+
+    if (booking.autoCompleteJobId) {
+      await ctx.scheduler.cancel(booking.autoCompleteJobId);
+    }
+
+    const note = args.resolutionNote?.trim().slice(0, 300);
+
+    if (args.resolution === "refund_learner") {
+      await ctx.db.patch("bookings", booking._id, {
+        status: "cancelled",
+        cancelledAt: now,
+        cancelledBy: admin.adminUserId ?? "admin",
+        escrowStatus: "refunded",
+        autoCompleteJobId: undefined,
+        declineReason: note
+          ? `[Admin Refund] ${note}`
+          : booking.declineReason ?? "Resolved by admin with full student refund.",
+      });
+
+      const payment = await ctx.db
+        .query("payments")
+        .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
+        .first();
+      if (payment) {
+        await ctx.db.patch("payments", payment._id, {
+          status: "refunded",
+          refundedAt: now,
+        });
+      }
+    } else {
+      const totalSessions = booking.sessionCount ?? 1;
+      const remainingUnits = Math.max(
+        1,
+        totalSessions - (booking.completedSessionsCount ?? 0),
+      );
+      await ctx.db.patch("bookings", booking._id, {
+        status: "completed",
+        completedSessionsCount: totalSessions,
+        completedAt: booking.completedAt ?? now,
+        escrowStatus:
+          booking.escrowStatus === "paid_out" ? "paid_out" : "ready_for_payout",
+        autoCompleteJobId: undefined,
+        declineReason: note ? `[Admin Release] ${note}` : booking.declineReason,
+      });
+
+      const tutor = await ctx.db
+        .query("tutors")
+        .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
+        .first();
+      if (tutor) {
+        await ctx.db.patch("tutors", tutor._id, {
+          completedSessions: (tutor.completedSessions ?? 0) + remainingUnits,
+        });
+      }
+    }
+
+    const updated = await ctx.db.get("bookings", booking._id);
+    const r = updated!;
+    return {
+      ok: true as const,
+      data: {
+        id: r.appId,
+        conversationId: r.conversationId,
+        learnerId: r.learnerId,
+        tutorId: r.tutorId,
+        courseId: r.courseId,
+        topic: r.topic,
+        startAt: r.startAt,
+        durationMinutes: r.durationMinutes,
+        sessionCount: r.sessionCount,
+        completedSessionsCount: r.completedSessionsCount,
+        price: r.price,
+        meetingMode: r.meetingMode,
+        brief: r.brief,
+        difficultyTier: r.difficultyTier,
+        diagnosticNotes: r.diagnosticNotes,
+        agreedNoJoki: r.agreedNoJoki,
+        meetingLink: r.meetingLink,
+        status: r.status,
+        escrowStatus: r.escrowStatus,
+        declineReason: r.declineReason,
+        paymentDeadlineAt: r.paymentDeadlineAt,
+        acceptedAt: r.acceptedAt,
+        paidAt: r.paidAt,
+        tutorMarkedDoneAt: r.tutorMarkedDoneAt,
+        completedAt: r.completedAt,
+        cancelledAt: r.cancelledAt,
+        cancelledBy: r.cancelledBy,
+        createdAt: r.createdAt,
+      },
+    };
   },
 });

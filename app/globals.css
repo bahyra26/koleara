@@ -35,6 +35,31 @@ body {
   font-family: var(--font-poppins), system-ui, -apple-system, sans-serif;
 }
 
+::selection {
+  background-color: #dceaf3;
+  color: #1e4761;
+}
+
+a[href],
+button:not(:disabled),
+summary,
+select:not(:disabled),
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+input[type="file"]:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+[role="tab"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 *:focus-visible {
   outline: 2px solid var(--brand-blue);
   outline-offset: 2px;

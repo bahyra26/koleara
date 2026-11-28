@@ -46,8 +46,31 @@ const ACTIVE_LOCK_STATUSES = new Set([
   "accepted",
   "paid",
   "tutor_marked_done",
+  "disputed",
   "completed",
 ]);
+
+function expandBookingSlotWindows(row: {
+  startAt: number;
+  durationMinutes: number;
+  sessionCount?: number;
+  completedSessionsCount?: number;
+  status: string;
+}): Array<{ startAt: number; endAt: number }> {
+  const durMs = row.durationMinutes * 60_000;
+  if (row.status === "completed") {
+    return [{ startAt: row.startAt, endAt: row.startAt + durMs }];
+  }
+  const total = row.sessionCount ?? 1;
+  const done = row.completedSessionsCount ?? 0;
+  const remaining = Math.max(1, total - done);
+  const windows: Array<{ startAt: number; endAt: number }> = [];
+  for (let k = 0; k < remaining; k += 1) {
+    const s = row.startAt + k * WEEK_MS;
+    windows.push({ startAt: s, endAt: s + durMs });
+  }
+  return windows;
+}
 
 function mapBookingDoc(
   row: Doc<"bookings">,
@@ -94,12 +117,21 @@ async function hasTutorScheduleConflict(
     tutorId: string;
     startAt: number;
     durationMinutes: number;
+    sessionCount?: number;
     excludeBookingAppId?: string;
   },
 ): Promise<boolean> {
-  const newStart = params.startAt;
-  const newEnd = params.startAt + params.durationMinutes * 60_000;
-  const windowStart = newStart - 60 * 60_000;
+  const count = params.sessionCount ?? 1;
+  const candidateWindows = expandBookingSlotWindows({
+    startAt: params.startAt,
+    durationMinutes: params.durationMinutes,
+    sessionCount: count,
+    completedSessionsCount: 0,
+    status: "accepted",
+  });
+  const windowStart = params.startAt - 3 * WEEK_MS - 60 * 60_000;
+  const windowEnd =
+    params.startAt + (count - 1) * WEEK_MS + params.durationMinutes * 60_000;
 
   const tutorBookings = await ctx.db
     .query("bookings")
@@ -107,17 +139,21 @@ async function hasTutorScheduleConflict(
       q
         .eq("tutorId", params.tutorId)
         .gt("startAt", windowStart)
-        .lt("startAt", newEnd),
+        .lt("startAt", windowEnd),
     )
-    .take(50);
+    .take(100);
 
   return tutorBookings.some((other) => {
     if (params.excludeBookingAppId && other.appId === params.excludeBookingAppId) {
       return false;
     }
     if (!ACTIVE_LOCK_STATUSES.has(other.status)) return false;
-    const otherEnd = other.startAt + other.durationMinutes * 60_000;
-    return newStart < otherEnd && other.startAt < newEnd;
+    const otherWindows = expandBookingSlotWindows(other);
+    return candidateWindows.some((cand) =>
+      otherWindows.some(
+        (ow) => cand.startAt < ow.endAt && ow.startAt < cand.endAt,
+      ),
+    );
   });
 }
 
@@ -414,18 +450,22 @@ export const getTutorBusySlots = query({
       .withIndex("by_tutorId_and_startAt", (q) =>
         q
           .eq("tutorId", args.tutorId)
-          .gte("startAt", args.fromMs - 60 * 60_000)
+          .gte("startAt", args.fromMs - 3 * WEEK_MS - 60 * 60_000)
           .lte("startAt", args.toMs),
       )
       .take(200);
 
     return rows
       .filter((row) => ACTIVE_LOCK_STATUSES.has(row.status))
-      .map((row) => ({
-        startAt: row.startAt,
-        endAt: row.startAt + row.durationMinutes * 60_000,
-        status: row.status,
-      }));
+      .flatMap((row) =>
+        expandBookingSlotWindows(row)
+          .filter((w) => w.endAt > args.fromMs && w.startAt <= args.toMs)
+          .map((w) => ({
+            startAt: w.startAt,
+            endAt: w.endAt,
+            status: row.status,
+          })),
+      );
   },
 });
 
@@ -464,7 +504,7 @@ export const requestSession = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu untuk mengajukan sesi.",
+        error: "Please sign in first to request a tutoring session.",
       };
     }
 
@@ -472,7 +512,7 @@ export const requestSession = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Anda wajib menyetujui komitmen belajar konsep (bukan joki tugas).",
+        error: "You must agree to the concept-learning integrity pledge.",
       };
     }
 
@@ -482,21 +522,21 @@ export const requestSession = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: `Subtopik wajib 1–${MAX_TOPIC_LENGTH} karakter.`,
+        error: `Topic must be 1–${MAX_TOPIC_LENGTH} characters.`,
       };
     }
     if (trimmedNotes.length < 10 || trimmedNotes.length > MAX_BRIEF_LENGTH) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: `Pre-Session Brief wajib 10–${MAX_BRIEF_LENGTH} karakter agar tutor dapat mempersiapkan materi.`,
+        error: `Pre-Session Brief must be 10–${MAX_BRIEF_LENGTH} characters so the tutor can prepare.`,
       };
     }
     if (!Number.isFinite(args.startAt) || args.startAt <= now) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Jadwal sesi harus di waktu mendatang (WIB).",
+        error: "Session schedule must be in the future (WIB).",
       };
     }
 
@@ -515,44 +555,45 @@ export const requestSession = mutation({
       return {
         ok: false as const,
         code: "TUTOR_NOT_FOUND",
-        error: "Tutor terverifikasi tidak ditemukan.",
+        error: "Verified tutor not found.",
       };
     }
     if (tutor.userId === learner.appId) {
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Anda tidak dapat mengajukan sesi ke akun tutor Anda sendiri.",
+        error: "You cannot request a session with your own tutor profile.",
       };
     }
     if (!course || !tutor.courseIds.includes(course.appId)) {
       return {
         ok: false as const,
         code: "INVALID_COURSE_FOR_TUTOR",
-        error: "Mata kuliah tidak tersedia pada tutor ini.",
+        error: "Selected course is not offered by this tutor.",
       };
     }
 
+    const sessionCount = args.sessionCount ?? 1;
     const conflicted = await hasTutorScheduleConflict(ctx, {
       tutorId: tutor.appId,
       startAt: args.startAt,
       durationMinutes: 60,
+      sessionCount,
     });
     if (conflicted) {
       return {
         ok: false as const,
         code: "SCHEDULE_CONFLICT",
-        error: "Slot jadwal ini sudah terisi. Silakan pilih waktu lain.",
+        error: "One or more weekly slots in this schedule are already booked. Please choose another time.",
       };
     }
 
-    const sessionCount = args.sessionCount ?? 1;
     const price = tutor.hourlyRate * sessionCount;
     if (!Number.isSafeInteger(price) || price <= 0 || price > MAX_HOURLY_RATE_IDR) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Total tarif sesi melebihi batas yang diperbolehkan.",
+        error: "Total session fee exceeds the allowed limit.",
       };
     }
 
@@ -609,8 +650,8 @@ export const requestSession = mutation({
     if (tutorUser) {
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: tutorUser.email,
-        subject: `[KOLEARA] Permintaan sesi baru dari ${learner.name}`,
-        html: `<p>Halo ${escapeHtml(tutor.name)},</p><p><strong>${escapeHtml(learner.name)}</strong> mengajukan sesi <strong>${escapeHtml(course.name)} — ${escapeHtml(trimmedTopic)}</strong>.</p><p>Pre-Session Brief: ${escapeHtml(trimmedNotes)}</p><p>Silakan buka Dashboard Tutor untuk menerima atau menolak permintaan ini.</p>`,
+        subject: `[KOLEARA] New session request from ${learner.name}`,
+        html: `<p>Hi ${escapeHtml(tutor.name)},</p><p><strong>${escapeHtml(learner.name)}</strong> requested a session for <strong>${escapeHtml(course.name)} (${escapeHtml(trimmedTopic)})</strong>.</p><p>Pre-Session Brief: ${escapeHtml(trimmedNotes)}</p><p>Open your Tutor Dashboard to accept or decline this request.</p>`,
       });
     }
 
@@ -644,7 +685,7 @@ export const acceptSession = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -655,7 +696,7 @@ export const acceptSession = mutation({
         return {
           ok: false as const,
           code: "INVALID_INPUT",
-          error: linkCheck.error ?? "Link meeting atau lokasi tidak valid.",
+          error: linkCheck.error ?? "Invalid meeting link or campus location.",
         };
       }
     }
@@ -668,7 +709,7 @@ export const acceptSession = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Permintaan sesi tidak ditemukan.",
+        error: "Session request not found.",
       };
     }
 
@@ -680,7 +721,7 @@ export const acceptSession = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Hanya tutor terkait yang dapat menerima permintaan sesi ini.",
+        error: "Only the assigned tutor can accept this session request.",
       };
     }
 
@@ -688,14 +729,14 @@ export const acceptSession = mutation({
       return {
         ok: false as const,
         code: "INVALID_STATE",
-        error: "Permintaan sesi ini tidak dalam status menunggu persetujuan tutor.",
+        error: "This session request is no longer awaiting tutor approval.",
       };
     }
     if (booking.startAt <= now) {
       return {
         ok: false as const,
         code: "OFFER_EXPIRED",
-        error: "Jadwal sesi sudah lewat.",
+        error: "The requested session time has already passed.",
       };
     }
 
@@ -703,13 +744,14 @@ export const acceptSession = mutation({
       tutorId: booking.tutorId,
       startAt: booking.startAt,
       durationMinutes: booking.durationMinutes,
+      sessionCount: booking.sessionCount ?? 1,
       excludeBookingAppId: booking.appId,
     });
     if (conflicted) {
       return {
         ok: false as const,
         code: "SCHEDULE_CONFLICT",
-        error: "Jadwal bentrok dengan sesi lain yang sudah aktif.",
+        error: "Schedule conflicts with another active session.",
       };
     }
 
@@ -749,8 +791,8 @@ export const acceptSession = mutation({
     if (learner) {
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: learner.email,
-        subject: `[KOLEARA] Permintaan sesi diterima oleh ${tutor.name}`,
-        html: `<p>Halo ${escapeHtml(learner.name)},</p><p><strong>${escapeHtml(tutor.name)}</strong> menerima permintaan sesi <strong>${escapeHtml(booking.topic)}</strong>.</p><p>Silakan selesaikan pembayaran sebesar <strong>Rp${booking.price.toLocaleString("id-ID")}</strong> sebelum batas waktu agar jadwal terkunci.</p>`,
+        subject: `[KOLEARA] Session request accepted by ${tutor.name}`,
+        html: `<p>Hi ${escapeHtml(learner.name)},</p><p><strong>${escapeHtml(tutor.name)}</strong> accepted your session request for <strong>${escapeHtml(booking.topic)}</strong>.</p><p>Complete your escrow payment of <strong>Rp${booking.price.toLocaleString("id-ID")}</strong> before the deadline to lock your schedule.</p>`,
       });
     }
 
@@ -781,7 +823,7 @@ export const declineSession = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -793,7 +835,7 @@ export const declineSession = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Permintaan sesi tidak ditemukan.",
+        error: "Session request not found.",
       };
     }
 
@@ -805,14 +847,14 @@ export const declineSession = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Hanya tutor terkait yang dapat menolak permintaan sesi ini.",
+        error: "Only the assigned tutor can decline this session request.",
       };
     }
     if (booking.status !== "requested") {
       return {
         ok: false as const,
         code: "INVALID_STATE",
-        error: "Permintaan sesi tidak lagi dalam status menunggu persetujuan.",
+        error: "This session request is no longer awaiting approval.",
       };
     }
 
@@ -849,7 +891,7 @@ export const updateMeetingLink = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -858,7 +900,7 @@ export const updateMeetingLink = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: linkCheck.error ?? "Link meeting atau lokasi temu tidak valid.",
+        error: linkCheck.error ?? "Invalid meeting link or campus location.",
       };
     }
 
@@ -870,7 +912,7 @@ export const updateMeetingLink = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Booking tidak ditemukan.",
+        error: "Booking not found.",
       };
     }
 
@@ -882,7 +924,7 @@ export const updateMeetingLink = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Hanya tutor terkait yang dapat memperbarui link meeting / lokasi.",
+        error: "Only the assigned tutor can update the meeting link or campus spot.",
       };
     }
 
@@ -932,7 +974,7 @@ export const cancelSession = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -944,7 +986,7 @@ export const cancelSession = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Data sesi tidak ditemukan.",
+        error: "Session not found.",
       };
     }
 
@@ -966,7 +1008,7 @@ export const cancelSession = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Anda tidak memiliki akses untuk membatalkan sesi ini.",
+        error: "You do not have permission to cancel this session.",
       };
     }
 
@@ -979,7 +1021,7 @@ export const cancelSession = mutation({
       return {
         ok: false as const,
         code: "INVALID_STATE",
-        error: "Sesi dengan status saat ini tidak dapat dibatalkan.",
+        error: "This session cannot be cancelled in its current status.",
       };
     }
 
@@ -992,7 +1034,7 @@ export const cancelSession = mutation({
         ok: false as const,
         code: "INVALID_STATE",
         error:
-          "Paket multi-sesi yang sudah berjalan sebagian hanya dapat disesuaikan melalui admin.",
+          "Partially completed multi-session packages can only be adjusted via an escrow issue report.",
       };
     }
 
@@ -1071,7 +1113,7 @@ export const markTutorDone = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -1083,7 +1125,7 @@ export const markTutorDone = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Data sesi tidak ditemukan.",
+        error: "Session not found.",
       };
     }
 
@@ -1095,7 +1137,7 @@ export const markTutorDone = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Hanya tutor sesi ini yang dapat menandai sesi selesai.",
+        error: "Only the assigned tutor can mark this session as held.",
       };
     }
 
@@ -1103,7 +1145,15 @@ export const markTutorDone = mutation({
       return {
         ok: false as const,
         code: "INVALID_STATE",
-        error: "Sesi hanya dapat ditandai selesai setelah dibayar.",
+        error: "Session can only be marked as held once escrow payment is verified.",
+      };
+    }
+
+    if (now < booking.startAt) {
+      return {
+        ok: false as const,
+        code: "SESSION_NOT_STARTED",
+        error: "Cannot mark session as held before its scheduled start time.",
       };
     }
 
@@ -1117,6 +1167,91 @@ export const markTutorDone = mutation({
       status: "tutor_marked_done",
       tutorMarkedDoneAt: now,
       autoCompleteJobId: autoJobId,
+    });
+
+    const updated = await ctx.db.get("bookings", booking._id);
+    return {
+      ok: true as const,
+      data: mapBookingDoc(updated!, { revealMeetingLink: true }),
+    };
+  },
+});
+
+export const disputeSession = mutation({
+  args: {
+    bookingId: v.string(),
+    reason: v.string(),
+    sessionToken: v.optional(v.string()),
+    actorUserId: v.optional(v.string()),
+  },
+  returns: serviceResultValidator(bookingObjectValidator),
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const actor = await resolveActorUser(ctx, {
+      sessionToken: args.sessionToken,
+      fallbackUserId: args.actorUserId,
+      nowMs: now,
+    });
+    if (!actor) {
+      return {
+        ok: false as const,
+        code: "UNAUTHORIZED",
+        error: "Please sign in first.",
+      };
+    }
+
+    const trimmedReason = args.reason.trim();
+    if (trimmedReason.length < 10 || trimmedReason.length > 500) {
+      return {
+        ok: false as const,
+        code: "INVALID_INPUT",
+        error: "Describe the session issue in 10–500 characters for admin review.",
+      };
+    }
+
+    const booking = await ctx.db
+      .query("bookings")
+      .withIndex("by_appId", (q) => q.eq("appId", args.bookingId))
+      .first();
+    if (!booking) {
+      return {
+        ok: false as const,
+        code: "BOOKING_NOT_FOUND",
+        error: "Session not found.",
+      };
+    }
+
+    const tutor = await ctx.db
+      .query("tutors")
+      .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
+      .first();
+    const isLearner = booking.learnerId === actor.appId;
+    const isTutor = Boolean(tutor && tutor.userId === actor.appId);
+    if (!isLearner && !isTutor) {
+      return {
+        ok: false as const,
+        code: "FORBIDDEN",
+        error: "Only registered participants of this session can report an issue.",
+      };
+    }
+
+    if (booking.status !== "paid" && booking.status !== "tutor_marked_done") {
+      return {
+        ok: false as const,
+        code: "INVALID_STATE",
+        error: "Issues can only be reported while funds are held in escrow.",
+      };
+    }
+
+    if (booking.autoCompleteJobId) {
+      await ctx.scheduler.cancel(booking.autoCompleteJobId);
+    }
+
+    await ctx.db.patch("bookings", booking._id, {
+      status: "disputed",
+      declineReason: `[${isLearner ? "Student" : "Tutor"} Report] ${trimmedReason}`,
+      autoCompleteJobId: undefined,
+      escrowStatus: "held",
     });
 
     const updated = await ctx.db.get("bookings", booking._id);
@@ -1157,7 +1292,7 @@ export const confirmAndReviewSession = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -1172,7 +1307,7 @@ export const confirmAndReviewSession = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Rating kejelasan konsep dan ritme harus bilangan bulat 1–5.",
+        error: "Clarity and pacing ratings must be integers from 1 to 5.",
       };
     }
 
@@ -1181,7 +1316,7 @@ export const confirmAndReviewSession = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Ulasan maksimal 600 karakter.",
+        error: "Review text must be at most 600 characters.",
       };
     }
 
@@ -1193,7 +1328,7 @@ export const confirmAndReviewSession = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Data sesi tidak ditemukan.",
+        error: "Session not found.",
       };
     }
 
@@ -1201,7 +1336,7 @@ export const confirmAndReviewSession = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Hanya learner sesi ini yang dapat mengonfirmasi dan memberi ulasan.",
+        error: "Only the student booked for this session can confirm and review.",
       };
     }
 
@@ -1213,7 +1348,7 @@ export const confirmAndReviewSession = mutation({
       return {
         ok: false as const,
         code: "INVALID_STATE",
-        error: "Sesi belum dibayar atau sudah dibatalkan.",
+        error: "Session has not been paid, is under dispute, or was cancelled.",
       };
     }
 
@@ -1226,7 +1361,7 @@ export const confirmAndReviewSession = mutation({
       return {
         ok: false as const,
         code: "ALREADY_REVIEWED",
-        error: "Anda sudah memberikan ulasan untuk sesi ini.",
+        error: "You have already submitted a review for this session.",
       };
     }
 
@@ -1410,7 +1545,7 @@ export const createOffer = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Sesi login tidak valid.",
+        error: "Invalid login session.",
       };
     }
 
@@ -1422,28 +1557,28 @@ export const createOffer = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Pilih mata kuliah terlebih dahulu.",
+        error: "Select a course first.",
       };
     }
     if (!trimmedTopic || trimmedTopic.length > MAX_TOPIC_LENGTH) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: `Topik bahasan wajib 1–${MAX_TOPIC_LENGTH} karakter.`,
+        error: `Topic must be 1–${MAX_TOPIC_LENGTH} characters.`,
       };
     }
     if (trimmedBrief && trimmedBrief.length > MAX_BRIEF_LENGTH) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: `Catatan sesi maksimal ${MAX_BRIEF_LENGTH} karakter.`,
+        error: `Session notes must be at most ${MAX_BRIEF_LENGTH} characters.`,
       };
     }
     if (!Number.isFinite(args.startAt) || args.startAt <= now) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Jadwal sesi harus di waktu mendatang (WIB).",
+        error: "Session schedule must be in the future (WIB).",
       };
     }
     if (
@@ -1454,21 +1589,21 @@ export const createOffer = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Tarif sesi harus bilangan bulat Rp1–Rp10.000.000.",
+        error: "Session fee must be a whole Rupiah amount between Rp1 and Rp10,000,000.",
       };
     }
     if (args.bookingAppId !== undefined && !isValidAppId(args.bookingAppId)) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "ID tawaran sesi tidak valid.",
+        error: "Invalid session offer ID.",
       };
     }
     if (args.messageAppId !== undefined && !isValidAppId(args.messageAppId)) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "ID pesan tawaran tidak valid.",
+        error: "Invalid offer message ID.",
       };
     }
 
@@ -1480,7 +1615,7 @@ export const createOffer = mutation({
       return {
         ok: false as const,
         code: "CONVERSATION_NOT_FOUND",
-        error: "Percakapan tidak ditemukan.",
+        error: "Conversation not found.",
       };
     }
 
@@ -1500,7 +1635,7 @@ export const createOffer = mutation({
         ok: false as const,
         code: "FORBIDDEN",
         error:
-          "Hanya tutor terverifikasi pada percakapan ini yang dapat membuat tawaran sesi.",
+          "Only the verified tutor in this conversation can send a session offer.",
       };
     }
 
@@ -1508,7 +1643,7 @@ export const createOffer = mutation({
       return {
         ok: false as const,
         code: "COURSE_NOT_FOUND",
-        error: "Mata kuliah tidak valid.",
+        error: "Invalid course.",
       };
     }
 
@@ -1516,7 +1651,7 @@ export const createOffer = mutation({
       return {
         ok: false as const,
         code: "INVALID_COURSE_FOR_TUTOR",
-        error: "Tutor tidak terdaftar mengampu mata kuliah tersebut.",
+        error: "Tutor is not registered to teach this course.",
       };
     }
 
@@ -1536,7 +1671,7 @@ export const createOffer = mutation({
         return {
           ok: false as const,
           code: "CONFLICT",
-          error: "ID booking sudah digunakan pada percakapan lain.",
+          error: "Booking ID is already used in another conversation.",
         };
       }
       return {
@@ -1759,6 +1894,7 @@ export const createDirectBooking = mutation({
         other.learnerId === learner.appId &&
         other.courseId === course.appId &&
         other.startAt === args.startAt &&
+        (other.sessionCount ?? 1) === args.sessionCount &&
         other.price === price &&
         other.status === "accepted",
     );
@@ -1769,16 +1905,18 @@ export const createDirectBooking = mutation({
       };
     }
 
-    const conflicting = tutorBookings.find((other) => {
-      if (!ACTIVE_LOCK_STATUSES.has(other.status)) return false;
-      const otherEnd = other.startAt + other.durationMinutes * 60_000;
-      return args.startAt < otherEnd && other.startAt < newEnd;
+    const conflicted = await hasTutorScheduleConflict(ctx, {
+      tutorId: tutor.appId,
+      startAt: args.startAt,
+      durationMinutes: 60,
+      sessionCount: args.sessionCount,
     });
-    if (conflicting) {
+    if (conflicted) {
       return {
         ok: false as const,
         code: "SCHEDULE_CONFLICT",
-        error: "This time slot is already booked. Pick another available slot.",
+        error:
+          "One or more weekly slots in this package are already booked. Pick another available slot.",
       };
     }
 
@@ -1875,7 +2013,7 @@ export const acceptOffer = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -1888,7 +2026,7 @@ export const acceptOffer = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Tawaran sesi tidak ditemukan.",
+        error: "Session offer not found.",
       };
     }
 
@@ -1896,8 +2034,7 @@ export const acceptOffer = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error:
-          "Hanya mahasiswa penerima tawaran yang dapat menerima tawaran ini.",
+        error: "Only the student who received this offer can accept it.",
       };
     }
 
@@ -1909,7 +2046,7 @@ export const acceptOffer = mutation({
       return {
         ok: false as const,
         code: "ALREADY_ACCEPTED",
-        error: "Tawaran sesi ini sudah diterima sebelumnya.",
+        error: "This session offer has already been accepted.",
       };
     }
 
@@ -1917,7 +2054,7 @@ export const acceptOffer = mutation({
       return {
         ok: false as const,
         code: "ALREADY_DECLINED",
-        error: "Tawaran yang sudah ditolak tidak dapat diterima.",
+        error: "A declined session offer cannot be accepted.",
       };
     }
 
@@ -1926,7 +2063,7 @@ export const acceptOffer = mutation({
         ok: false as const,
         code: "OFFER_EXPIRED",
         error:
-          "Jadwal tawaran sesi ini sudah lewat. Minta tutor mengirim jadwal baru.",
+          "This offered schedule has already passed. Ask the tutor to send a new offer.",
       };
     }
 
@@ -1934,6 +2071,7 @@ export const acceptOffer = mutation({
       tutorId: booking.tutorId,
       startAt: booking.startAt,
       durationMinutes: booking.durationMinutes,
+      sessionCount: booking.sessionCount ?? 1,
       excludeBookingAppId: booking.appId,
     });
 
@@ -1942,7 +2080,7 @@ export const acceptOffer = mutation({
         ok: false as const,
         code: "SCHEDULE_CONFLICT",
         error:
-          "Jadwal bentrok dengan sesi tutor yang sudah diterima/dibayar. Minta tutor mengirim jadwal lain.",
+          "Schedule conflicts with another active session. Ask the tutor to propose another slot.",
       };
     }
 
@@ -2000,7 +2138,7 @@ export const declineOffer = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -2013,7 +2151,7 @@ export const declineOffer = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Tawaran sesi tidak ditemukan.",
+        error: "Session offer not found.",
       };
     }
 
@@ -2021,8 +2159,7 @@ export const declineOffer = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error:
-          "Hanya mahasiswa penerima tawaran yang dapat menolak tawaran ini.",
+        error: "Only the student who received this offer can decline it.",
       };
     }
 
@@ -2030,7 +2167,7 @@ export const declineOffer = mutation({
       return {
         ok: false as const,
         code: "INVALID_STATE",
-        error: "Tawaran ini tidak lagi dalam status menunggu konfirmasi.",
+        error: "This session offer is no longer awaiting confirmation.",
       };
     }
 

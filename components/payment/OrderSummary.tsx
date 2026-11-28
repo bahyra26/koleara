@@ -13,15 +13,15 @@ function paymentStatusInfo(status: PaymentStatus): {
 } {
   switch (status) {
     case "paid":
-      return { label: "Lunas & Terverifikasi", variant: "solid" };
+      return { label: "Paid & Verified", variant: "solid" };
     case "pending_verification":
-      return { label: "Menunggu Verifikasi Admin", variant: "outline" };
+      return { label: "Awaiting Admin Review", variant: "outline" };
     case "rejected":
-      return { label: "Bukti Ditolak — Unggah Ulang", variant: "outline" };
+      return { label: "Receipt Rejected: Re-upload", variant: "outline" };
     case "refunded":
-      return { label: "Refund Diproses", variant: "muted" };
+      return { label: "Refund Queued", variant: "muted" };
     default:
-      return { label: "Menunggu Pembayaran", variant: "default" };
+      return { label: "Awaiting Payment", variant: "default" };
   }
 }
 
@@ -30,63 +30,61 @@ export function OrderSummary({ data }: OrderSummaryProps) {
   const badge = paymentStatusInfo(payment.status);
 
   return (
-    <Card className="space-y-4 rounded-[22px] border-[#CBD6DE]">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-neutral-200 pb-3">
+    <Card className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E3EAEE] pb-3.5">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#5B686D]">
-            Ringkasan Pemesanan Sesi
-          </p>
           <h2 className="text-lg font-semibold text-[#263238]">
-            {course.name} — {booking.topic}
+            {course.name}: {booking.topic}
           </h2>
+          <p className="text-xs text-[#4A5960]">Session Booking Summary</p>
         </div>
         <Badge variant={badge.variant}>{badge.label}</Badge>
       </div>
 
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
-          <dt className="text-xs text-[#5B686D]">Tutor</dt>
+          <dt className="text-xs text-[#4A5960]">Tutor</dt>
           <dd className="font-medium text-[#263238]">
             {tutor.name} ({tutor.department} ITS)
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-[#5B686D]">Mata Kuliah</dt>
+          <dt className="text-xs text-[#4A5960]">Course</dt>
           <dd className="font-medium text-[#263238]">
             {course.name} ({course.code})
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-[#5B686D]">Paket &amp; Durasi</dt>
-          <dd className="font-medium text-[#263238]">
-            {booking.sessionCount ?? 1} sesi × {booking.durationMinutes} menit
+          <dt className="text-xs text-[#4A5960]">Package &amp; Duration</dt>
+          <dd className="font-medium text-[#263238] tabular-nums">
+            {booking.sessionCount ?? 1} session(s) x {booking.durationMinutes} min
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-[#5B686D]">Jadwal Sesi</dt>
+          <dt className="text-xs text-[#4A5960]">Session Schedule (WIB)</dt>
           <dd className="font-medium text-[#263238]">
             {formatWibDateTime(booking.startAt)}
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-[#5B686D]">ID Booking</dt>
-          <dd className="font-mono text-xs text-[#5B686D]">{booking.id}</dd>
+          <dt className="text-xs text-[#4A5960]">Booking ID</dt>
+          <dd className="font-mono text-xs text-[#4A5960]">{booking.id}</dd>
         </div>
         <div>
-          <dt className="text-xs text-[#5B686D]">Mode Pertemuan</dt>
+          <dt className="text-xs text-[#4A5960]">Meeting Mode</dt>
           <dd className="font-medium text-[#263238]">
             {booking.meetingMode === "offline_its"
-              ? "Tatap Muka (Kampus ITS)"
+              ? "In-Person (ITS Campus)"
               : "Online"}
           </dd>
         </div>
       </dl>
 
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-neutral-200 pt-3">
-        <span className="text-sm font-medium text-[#5B686D]">
-          Total Pembayaran
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-[#E3EAEE] pt-3.5">
+        <span className="text-sm font-medium text-[#4A5960]">
+          Escrow Total (0% Pilot Fee)
         </span>
-        <span className="text-2xl font-bold text-[#263238]">
+        <span className="text-2xl font-bold text-[#263238] tabular-nums">
           {formatIdr(payment.amount)}
         </span>
       </div>

@@ -24,7 +24,9 @@ import {
 } from "./lib/auth";
 import {
   buildOtpEmailHtml,
+  isTransactionalEmailConfigured,
   isVerifiedResendFromConfigured,
+  resolveEmailProvider,
 } from "./notifications";
 import { languageValidator } from "./schema";
 import {
@@ -289,30 +291,30 @@ export const requestEmailOtp = action({
       }
     | { ok: false; error: string; code?: string }
   > => {
+    const provider = resolveEmailProvider();
     const hasResendKey = Boolean(env.RESEND_API_KEY?.trim());
-    const hasVerifiedFrom = isVerifiedResendFromConfigured();
     const allowDemo = isDemoFallbackAllowed();
 
-    if (hasResendKey && !hasVerifiedFrom) {
+    if (!provider && hasResendKey && !isVerifiedResendFromConfigured()) {
       return {
         ok: false as const,
         code: "EMAIL_NOT_CONFIGURED",
         error:
-          "RESEND_FROM_EMAIL must be set to a verified sender domain (onboarding@resend.dev cannot deliver to @student.its.ac.id).",
+          "RESEND_FROM_EMAIL requires a verified domain, or configure GMAIL_USER + GMAIL_APP_PASSWORD for domain-free delivery.",
       };
     }
 
-    const useResend = hasResendKey && hasVerifiedFrom;
-    if (!useResend && !allowDemo) {
+    const useRealEmail = provider !== null;
+    if (!useRealEmail && !allowDemo) {
       return {
         ok: false as const,
         code: "EMAIL_NOT_CONFIGURED",
         error:
-          "Email OTP service is not configured. Set RESEND_API_KEY + RESEND_FROM_EMAIL (or KOLEARA_ALLOW_DEMO_OTP=true in development).",
+          "Email OTP service is not configured. Set GMAIL_USER + GMAIL_APP_PASSWORD (or BREVO / RESEND, or KOLEARA_ALLOW_DEMO_OTP=true in dev).",
       };
     }
 
-    const code = useResend ? generateNumericOtp(6) : DEMO_OTP_CODE;
+    const code = useRealEmail ? generateNumericOtp(6) : DEMO_OTP_CODE;
 
     const created:
       | {
@@ -330,7 +332,7 @@ export const requestEmailOtp = action({
         mode: args.mode,
         name: args.name,
         code,
-        isDemoDelivery: !useResend,
+        isDemoDelivery: !useRealEmail,
       },
     );
 
@@ -338,7 +340,7 @@ export const requestEmailOtp = action({
       return created;
     }
 
-    if (useResend) {
+    if (useRealEmail) {
       const emailPayload = buildOtpEmailHtml({
         code,
         mode: args.mode,
@@ -426,14 +428,13 @@ export const verifyEmailOtp = mutation({
         .first(),
     ]);
 
-    const useResend =
-      Boolean(env.RESEND_API_KEY?.trim()) && isVerifiedResendFromConfigured();
+    const useRealEmail = isTransactionalEmailConfigured();
     const isAdminTarget = Boolean(
       existing && (existing.isAdmin || existing.role === "admin"),
     );
     const adminKeyConfigured = Boolean(env.KOLEARA_ADMIN_KEY?.trim());
 
-    if (!useResend && isAdminTarget && adminKeyConfigured) {
+    if (!useRealEmail && isAdminTarget && adminKeyConfigured) {
       return {
         ok: false as const,
         code: "FORBIDDEN",
@@ -443,7 +444,7 @@ export const verifyEmailOtp = mutation({
     }
 
     const allowDemoShortcut =
-      !useResend &&
+      !useRealEmail &&
       isDemoFallbackAllowed() &&
       !(isAdminTarget && adminKeyConfigured) &&
       otpTrimmed === DEMO_OTP_CODE;
@@ -740,7 +741,7 @@ export const upsertMyPayoutAccount = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -752,21 +753,21 @@ export const upsertMyPayoutAccount = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Nama bank atau e-wallet wajib 2–50 karakter.",
+        error: "Bank or e-wallet name must be 2–50 characters.",
       };
     }
     if (accountName.length < 2 || accountName.length > 100) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Nama pemilik rekening wajib 2–100 karakter.",
+        error: "Account holder name must be 2–100 characters.",
       };
     }
     if (!/^[0-9]{6,25}$/.test(accountNumber)) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Nomor rekening / e-wallet harus 6–25 digit angka.",
+        error: "Account or e-wallet number must be 6–25 digits.",
       };
     }
 

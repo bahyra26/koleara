@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/Notice";
 
 export default function GlobalErrorBoundary({
@@ -11,18 +11,15 @@ export default function GlobalErrorBoundary({
   reset: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-lg py-8">
+    <div className="mx-auto max-w-lg py-10">
       <EmptyState
-        title="Terjadi Kesalahan Sementara"
-        description="Halaman gagal dimuat karena gangguan jaringan atau sesi yang kedaluwarsa. Silakan coba muat ulang atau kembali ke beranda."
+        title="Temporary Connection Issue"
+        description="This page could not load due to a network interruption or expired session. Try reloading or return to the home page."
         action={
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => reset()}>Muat Ulang Halaman</Button>
-            <Link
-              href="/"
-              className="inline-flex items-center justify-center rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-900 hover:bg-neutral-100"
-            >
-              Kembali ke Beranda
+          <div className="flex flex-wrap gap-2.5">
+            <Button onClick={() => reset()}>Reload Page</Button>
+            <Link href="/" className={buttonClasses({ variant: "outline" })}>
+              Back to Home
             </Link>
           </div>
         }

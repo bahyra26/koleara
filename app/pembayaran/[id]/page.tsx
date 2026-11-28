@@ -7,7 +7,7 @@ export default function PaymentPage() {
     <Suspense
       fallback={
         <Card>
-          <p className="text-sm text-neutral-600">Memuat halaman checkout...</p>
+          <p className="text-sm text-[#4A5960]">Loading checkout details...</p>
         </Card>
       }
     >

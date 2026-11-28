@@ -39,7 +39,12 @@ import {
 import { computePilotMetrics } from "@/lib/metrics";
 import { POST as MIDTRANS_WEBHOOK_POST } from "@/app/api/midtrans/webhook/route";
 import { isDemoFallbackAllowed } from "@/convex/lib/auth";
-import { buildOtpEmailHtml } from "@/convex/notifications";
+import { buildMimeEmail, isValidSmtpEmailAddress } from "@/convex/lib/mime";
+import { validateStoredUpload } from "@/convex/lib/storageValidation";
+import {
+  buildOtpEmailHtml,
+  resolveEmailProvider,
+} from "@/convex/notifications";
 import {
   getMe,
   getUserById,
@@ -51,15 +56,24 @@ import {
   getBookingForMidtransInternal,
   getCheckoutByBooking,
   handleMidtransWebhookInternal,
+  submitDemoProof,
 } from "@/convex/payments";
 import {
   cancelSession,
   confirmAndReviewSession,
+  createDirectBooking,
+  disputeSession,
   getBookingById,
   markTutorDone,
   updateMeetingLink,
 } from "@/convex/bookings";
-import { createPayoutBatch, listReadyPayouts } from "@/convex/admin";
+import {
+  createPayoutBatch,
+  listDisputedBookings,
+  listReadyPayouts,
+  resolveDispute,
+} from "@/convex/admin";
+import { ensureSeeded } from "@/convex/seed";
 import { upsertTutorAvailabilitySlots } from "@/convex/tutors";
 
 beforeEach(() => {
@@ -1307,6 +1321,52 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
     assert.equal(otpMail.html.includes("&lt;img"), true);
     assert.match(otpMail.subject, /\[KOLEARA\] ITS Verification OTP: 654321/);
 
+    // Domain-free email provider resolution (Gmail App Password -> Brevo -> Resend)
+    const prevGmailUser = process.env.GMAIL_USER;
+    const prevGmailPass = process.env.GMAIL_APP_PASSWORD;
+    const prevBrevoKey = process.env.BREVO_API_KEY;
+    const prevBrevoSender = process.env.BREVO_SENDER_EMAIL;
+    try {
+      delete process.env.GMAIL_USER;
+      delete process.env.GMAIL_APP_PASSWORD;
+      delete process.env.BREVO_API_KEY;
+      delete process.env.BREVO_SENDER_EMAIL;
+      assert.equal(resolveEmailProvider(), null);
+
+      process.env.GMAIL_USER = "koleara.its@gmail.com";
+      process.env.GMAIL_APP_PASSWORD = "abcd efgh ijkl mnop";
+      assert.equal(resolveEmailProvider(), "gmail");
+
+      const mime = buildMimeEmail({
+        fromEmail: "koleara.its@gmail.com\r\nBCC:evil@example.com",
+        fromName: "KOLEARA ITS\r\nInjected: 1",
+        toEmail: "5025231001@student.its.ac.id",
+        subject: otpMail.subject,
+        html: otpMail.html,
+        text: otpMail.text,
+      });
+      assert.equal(mime.fromAddress, "koleara.its@gmail.com");
+      assert.equal(isValidSmtpEmailAddress(mime.fromAddress), true);
+      assert.equal(isValidSmtpEmailAddress("not-an-email"), false);
+      assert.match(mime.rawMime, /Content-Type: multipart\/alternative/);
+      assert.equal(mime.rawMime.includes("\nInjected:"), false);
+
+      delete process.env.GMAIL_USER;
+      delete process.env.GMAIL_APP_PASSWORD;
+      process.env.BREVO_API_KEY = "xkeysib-test";
+      process.env.BREVO_SENDER_EMAIL = "koleara.its@gmail.com";
+      assert.equal(resolveEmailProvider(), "brevo");
+    } finally {
+      if (prevGmailUser === undefined) delete process.env.GMAIL_USER;
+      else process.env.GMAIL_USER = prevGmailUser;
+      if (prevGmailPass === undefined) delete process.env.GMAIL_APP_PASSWORD;
+      else process.env.GMAIL_APP_PASSWORD = prevGmailPass;
+      if (prevBrevoKey === undefined) delete process.env.BREVO_API_KEY;
+      else process.env.BREVO_API_KEY = prevBrevoKey;
+      if (prevBrevoSender === undefined) delete process.env.BREVO_SENDER_EMAIL;
+      else process.env.BREVO_SENDER_EMAIL = prevBrevoSender;
+    }
+
     assert.equal(isSafeHttpsUrl("https://meet.google.com/abc-defg-hij"), true);
     assert.equal(isSafeHttpsUrl("javascript:alert(1)"), false);
     assert.equal(isSafeHttpsUrl("http://insecure.example/room"), false);
@@ -1687,7 +1747,7 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
       const tutorToken = tutorLogin.data!.sessionToken;
 
       // 1. Multi-session package (4 sessions = Rp160.000) stays held through sessions 1..3
-      const initialStartAt = Date.now() + 3 * 86_400_000;
+      const initialStartAt = Date.now() - 4 * 7 * 86_400_000;
       await ctx.db.insert("bookings", {
         appId: "bk-pkg-4",
         conversationId: "conv-pkg",
@@ -1926,6 +1986,307 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
       assert.equal(payoutRes.ok, true);
       assert.equal(payoutRes.data?.amount, 160000);
       assert.deepEqual(payoutRes.data?.bookingIds, ["bk-pkg-4"]);
+    } finally {
+      if (prevAllowDemo === undefined) delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+      else process.env.KOLEARA_ALLOW_DEMO_OTP = prevAllowDemo;
+      if (prevAdminKey === undefined) delete process.env.KOLEARA_ADMIN_KEY;
+      else process.env.KOLEARA_ADMIN_KEY = prevAdminKey;
+    }
+  });
+
+  it("blocks early markTutorDone, freezes & resolves disputes, validates storage uploads, locks 4-week packages, and restricts public ensureSeeded", async () => {
+    const prevAllowDemo = process.env.KOLEARA_ALLOW_DEMO_OTP;
+    const prevAdminKey = process.env.KOLEARA_ADMIN_KEY;
+    delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+    process.env.KOLEARA_ADMIN_KEY = "rahasia-admin-koleara";
+
+    try {
+      const { ctx, scheduledJobs } = createMockConvexCtx();
+
+      // 1. Public ensureSeeded without KOLEARA_ALLOW_DEMO_OTP seeds catalog only, NEVER demo admin/users
+      const seeded = await invokeConvex<
+        Record<string, unknown>,
+        { seeded: boolean }
+      >(ensureSeeded, ctx, {});
+      assert.equal(seeded.seeded, true);
+      const seededUsers = await ctx.db.query("users").collect();
+      assert.equal(seededUsers.length, 0);
+      const seededCourses = await ctx.db.query("courses").collect();
+      assert.equal(seededCourses.length, 2);
+
+      // Setup test learner & tutor sessions
+      await ctx.db.insert("users", {
+        appId: "user-learner-a",
+        email: "5025252001@student.its.ac.id",
+        name: "Student A",
+        role: "learner",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("users", {
+        appId: "user-learner-b",
+        email: "5025252002@student.its.ac.id",
+        name: "Student B",
+        role: "learner",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("users", {
+        appId: "user-tutor-x",
+        email: "5025222001@student.its.ac.id",
+        name: "Tutor X",
+        role: "tutor",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("tutors", {
+        appId: "tutor-x",
+        userId: "user-tutor-x",
+        name: "Tutor X",
+        department: "Mathematics",
+        cohort: 2022,
+        bio: "Calculus TA",
+        courseIds: ["course-kalkulus-1"],
+        topics: ["Limit & Kekontinuan"],
+        hourlyRate: 45000,
+        verified: true,
+        slots: ["Rabu 19:00 WIB"],
+      });
+
+      process.env.KOLEARA_ALLOW_DEMO_OTP = "true";
+      const loginA = await invokeConvex<
+        Record<string, unknown>,
+        { data?: { sessionToken: string } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025252001@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      const loginB = await invokeConvex<
+        Record<string, unknown>,
+        { data?: { sessionToken: string } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025252002@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      const loginTutor = await invokeConvex<
+        Record<string, unknown>,
+        { data?: { sessionToken: string } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025222001@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+
+      const tokenA = loginA.data!.sessionToken;
+      const tokenB = loginB.data!.sessionToken;
+      const tokenTutor = loginTutor.data!.sessionToken;
+
+      // 2. 4-week package locks Weeks 1..4 against conflicting bookings on Week 3
+      const week1Start = Date.now() + 2 * 86_400_000;
+      const pkgCreated = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { id: string } }
+      >(createDirectBooking, ctx, {
+        sessionToken: tokenA,
+        actorUserId: "user-learner-a",
+        tutorId: "tutor-x",
+        courseId: "course-kalkulus-1",
+        topic: "Limit & Kekontinuan",
+        startAt: week1Start,
+        sessionCount: 4,
+      });
+      assert.equal(pkgCreated.ok, true);
+
+      const week3Conflict = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(createDirectBooking, ctx, {
+        sessionToken: tokenB,
+        actorUserId: "user-learner-b",
+        tutorId: "tutor-x",
+        courseId: "course-kalkulus-1",
+        topic: "Limit & Kekontinuan",
+        startAt: week1Start + 2 * 7 * 86_400_000,
+        sessionCount: 1,
+      });
+      assert.equal(week3Conflict.ok, false);
+      assert.equal(week3Conflict.code, "SCHEDULE_CONFLICT");
+
+      // 3. Storage upload validation rejects >5 MB and HTML files, deletes blob, and blocks proof reuse
+      const oversizedBlobId = await ctx.db.insert("_storage", {
+        sha256: "big",
+        size: 6 * 1024 * 1024,
+        contentType: "image/png",
+      });
+      const oversizedCheck = await validateStoredUpload(
+        ctx as never,
+        oversizedBlobId as never,
+        "proof"
+      );
+      assert.equal(oversizedCheck.ok, false);
+      if (!oversizedCheck.ok) assert.equal(oversizedCheck.code, "FILE_TOO_LARGE");
+      assert.equal(await ctx.db.system.get("_storage", oversizedBlobId), null);
+
+      const htmlBlobId = await ctx.db.insert("_storage", {
+        sha256: "xss",
+        size: 1024,
+        contentType: "text/html",
+      });
+      const htmlCheck = await validateStoredUpload(
+        ctx as never,
+        htmlBlobId as never,
+        "proof"
+      );
+      assert.equal(htmlCheck.ok, false);
+      if (!htmlCheck.ok) assert.equal(htmlCheck.code, "INVALID_FILE_TYPE");
+      assert.equal(await ctx.db.system.get("_storage", htmlBlobId), null);
+
+      const validProofId = await ctx.db.insert("_storage", {
+        sha256: "ok",
+        size: 120_000,
+        contentType: "image/png",
+      });
+      const proof1 = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(submitDemoProof, ctx, {
+        sessionToken: tokenA,
+        bookingId: pkgCreated.data!.id,
+        actorUserId: "user-learner-a",
+        proofName: "receipt.png",
+        proofStorageId: validProofId,
+      });
+      assert.equal(proof1.ok, true);
+
+      // Another booking attempting to reuse the same proofStorageId is blocked
+      const nonConflictStart = week1Start + 4 * 86_400_000;
+      const otherBooking = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { id: string } }
+      >(createDirectBooking, ctx, {
+        sessionToken: tokenB,
+        actorUserId: "user-learner-b",
+        tutorId: "tutor-x",
+        courseId: "course-kalkulus-1",
+        topic: "Limit & Kekontinuan",
+        startAt: nonConflictStart,
+        sessionCount: 1,
+      });
+      assert.equal(otherBooking.ok, true);
+
+      const reusedProof = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(submitDemoProof, ctx, {
+        sessionToken: tokenB,
+        bookingId: otherBooking.data!.id,
+        actorUserId: "user-learner-b",
+        proofName: "reused.png",
+        proofStorageId: validProofId,
+      });
+      assert.equal(reusedProof.ok, false);
+      assert.equal(reusedProof.code, "DUPLICATE_PROOF_FILE");
+
+      // 4. markTutorDone blocked before scheduled startAt, and disputeSession freezes escrow + cancels auto-complete
+      await ctx.db.insert("bookings", {
+        appId: "bk-future-paid",
+        conversationId: "conv-fut",
+        learnerId: "user-learner-a",
+        tutorId: "tutor-x",
+        courseId: "course-kalkulus-1",
+        topic: "Limits",
+        startAt: Date.now() + 86_400_000,
+        durationMinutes: 60,
+        price: 45000,
+        status: "paid",
+        escrowStatus: "held",
+        createdAt: Date.now(),
+      });
+      const prematureDone = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(markTutorDone, ctx, {
+        bookingId: "bk-future-paid",
+        sessionToken: tokenTutor,
+      });
+      assert.equal(prematureDone.ok, false);
+      assert.equal(prematureDone.code, "SESSION_NOT_STARTED");
+
+      await ctx.db.insert("bookings", {
+        appId: "bk-dispute-1",
+        conversationId: "conv-disp",
+        learnerId: "user-learner-a",
+        tutorId: "tutor-x",
+        courseId: "course-kalkulus-1",
+        topic: "Limits",
+        startAt: Date.now() - 3_600_000,
+        durationMinutes: 60,
+        price: 45000,
+        status: "paid",
+        escrowStatus: "held",
+        createdAt: Date.now() - 7_200_000,
+      });
+      const payDisputeDoc = await ctx.db.insert("payments", {
+        appId: "pay-bk-dispute-1",
+        bookingId: "bk-dispute-1",
+        amount: 45000,
+        status: "paid",
+      });
+
+      const tutorDone = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(markTutorDone, ctx, {
+        bookingId: "bk-dispute-1",
+        sessionToken: tokenTutor,
+      });
+      assert.equal(tutorDone.ok, true);
+      const autoJob = scheduledJobs[scheduledJobs.length - 1]!;
+      assert.equal(autoJob.cancelled, false);
+
+      const disputed = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { status: string; escrowStatus?: string } }
+      >(disputeSession, ctx, {
+        bookingId: "bk-dispute-1",
+        sessionToken: tokenA,
+        reason: "Tutor left after 5 minutes without covering the material.",
+      });
+      assert.equal(disputed.ok, true);
+      assert.equal(disputed.data?.status, "disputed");
+      assert.equal(disputed.data?.escrowStatus, "held");
+      assert.equal(autoJob.cancelled, true);
+
+      const disputedQueue = await invokeConvex<
+        Record<string, unknown>,
+        Array<{ booking: { id: string } }>
+      >(listDisputedBookings, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(disputedQueue.length, 1);
+      assert.equal(disputedQueue[0]?.booking.id, "bk-dispute-1");
+
+      const resolved = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { status: string; escrowStatus?: string } }
+      >(resolveDispute, ctx, {
+        bookingId: "bk-dispute-1",
+        resolution: "refund_learner",
+        resolutionNote: "Confirmed no-show; full refund issued.",
+        adminKey: "rahasia-admin-koleara",
+      });
+      assert.equal(resolved.ok, true);
+      assert.equal(resolved.data?.status, "cancelled");
+      assert.equal(resolved.data?.escrowStatus, "refunded");
+      assert.equal((await ctx.db.get("payments", payDisputeDoc))?.status, "refunded");
+
+      // 5. Oversized Midtrans webhook payload (> 32 KB) rejected with HTTP 413
+      const hugeWebhook = await MIDTRANS_WEBHOOK_POST(
+        new Request("http://localhost:3000/api/midtrans/webhook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pad: "x".repeat(40_000) }),
+        })
+      );
+      assert.equal(hugeWebhook.status, 413);
     } finally {
       if (prevAllowDemo === undefined) delete process.env.KOLEARA_ALLOW_DEMO_OTP;
       else process.env.KOLEARA_ALLOW_DEMO_OTP = prevAllowDemo;

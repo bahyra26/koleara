@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Input, Textarea } from "@/components/ui/Input";
+import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
 import { useAuth } from "@/features/auth/useAuth";
 import { useTutorApplications } from "@/features/tutors/useTutors";
@@ -22,13 +22,13 @@ import { formatIdr, formatWibDateTime } from "@/lib/formatters";
 import { validateTutorApplicationInput } from "@/lib/validators";
 
 const PRESET_SLOTS = [
-  "Senin 18:30 WIB",
-  "Selasa 19:00 WIB",
-  "Rabu 19:00 WIB",
-  "Kamis 18:30 WIB",
-  "Jumat 19:00 WIB",
-  "Sabtu 10:00 WIB",
-  "Minggu 14:00 WIB",
+  { value: "Senin 18:30 WIB", label: "Mon 18:30 WIB" },
+  { value: "Selasa 19:00 WIB", label: "Tue 19:00 WIB" },
+  { value: "Rabu 19:00 WIB", label: "Wed 19:00 WIB" },
+  { value: "Kamis 18:30 WIB", label: "Thu 18:30 WIB" },
+  { value: "Jumat 19:00 WIB", label: "Fri 19:00 WIB" },
+  { value: "Sabtu 10:00 WIB", label: "Sat 10:00 WIB" },
+  { value: "Minggu 14:00 WIB", label: "Sun 14:00 WIB" },
 ];
 
 export function JadiTutorForm() {
@@ -48,7 +48,7 @@ export function JadiTutorForm() {
   const [hourlyRateRaw, setHourlyRateRaw] = useState("35000");
   const [teachingMode, setTeachingMode] = useState<TutorLocation>("hybrid");
   const [languages, setLanguages] = useState<LanguageCode[]>(["id"]);
-  const [campusSpots, setCampusSpots] = useState("Perpustakaan ITS");
+  const [campusSpots, setCampusSpots] = useState("ITS Central Library");
   const [selectedSlots, setSelectedSlots] = useState<string[]>([
     "Senin 18:30 WIB",
   ]);
@@ -95,7 +95,9 @@ export function JadiTutorForm() {
   if (!hydrated) {
     return (
       <Card>
-        <p className="text-sm text-[#5B686D]">Memuat formulir Jadi Tutor...</p>
+        <p className="text-sm text-[#4A5960]">
+          Loading tutor application form...
+        </p>
       </Card>
     );
   }
@@ -104,15 +106,15 @@ export function JadiTutorForm() {
     return (
       <Card className="mx-auto max-w-lg space-y-3">
         <h1 className="text-lg font-semibold text-[#263238]">
-          Login ITS Diperlukan
+          ITS Sign-In Required
         </h1>
-        <p className="text-sm text-[#5B686D]">
-          Masuk dengan akun mahasiswa ITS Anda untuk mendaftar sebagai tutor
-          sebaya KOLEARA.
+        <p className="text-sm text-[#4A5960]">
+          Sign in with your ITS student account to apply as a verified peer
+          tutor on KOLEARA.
         </p>
         <div>
           <Link href="/login?next=%2Fjadi-tutor" className={buttonClasses()}>
-            Ke Halaman Login
+            Sign In with ITS Email
           </Link>
         </div>
       </Card>
@@ -192,7 +194,7 @@ export function JadiTutorForm() {
 
     if (!proofFile) {
       setSubmitError(
-        "Unggah bukti transkrip nilai (≥ AB) atau SK/bukti asisten dosen untuk verifikasi admin."
+        "Upload your academic transcript (grade AB or A) or Teaching Assistant appointment proof for admin verification."
       );
       return;
     }
@@ -247,43 +249,41 @@ export function JadiTutorForm() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 py-2">
-      <div className="space-y-1">
-        <Badge variant="outline">Verifikasi Kompetensi Tutor ITS</Badge>
-        <h1 className="text-2xl font-bold tracking-tight text-[#263238]">
-          Daftar Jadi Tutor KOLEARA
+      <div className="space-y-1.5">
+        <h1 className="text-2xl font-bold tracking-tight text-[#263238] sm:text-3xl">
+          Apply as an ITS Peer Tutor
         </h1>
-        <p className="text-sm text-[#5B686D]">
-          Ajukan profil mengajar, unggah screenshot transkrip nilai (≥ AB) atau
-          bukti asisten dosen, serta lengkapi data pencairan honor. Berkas bukti
-          akan <strong>dihapus otomatis</strong> segera setelah diverifikasi
-          admin.
+        <p className="text-sm text-[#4A5960]">
+          Submit your teaching profile, academic grade proof (AB or A) or TA
+          credentials, and payout details. Credential files are{" "}
+          <strong>permanently deleted from storage</strong> right after admin
+          verification.
         </p>
       </div>
 
       {submittedId ? (
         <Notice
-          title="Pengajuan Tutor Terkirim (Menunggu Verifikasi Admin)"
-          tone="emphasis"
+          title="Application Submitted (Pending Admin Review)"
           role="status"
         >
           <p>
-            Terima kasih! Pengajuan Anda dengan ID{" "}
-            <code className="rounded bg-[#E5EFF4] px-1.5 py-0.5 font-mono text-xs">
+            Your tutor application{" "}
+            <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-[#263238]">
               {submittedId}
             </code>{" "}
-            sedang ditinjau oleh admin KOLEARA. Anda akan menerima email
-            notifikasi begitu profil Anda aktif.
+            is queued for admin verification. You will receive an email alert as
+            soon as your public profile goes live.
           </p>
         </Notice>
       ) : null}
 
-      <Card className="rounded-[24px] border-[#CBD6DE] p-6">
+      <Card>
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <Input
                 id="tutor-app-name"
-                label="Nama Lengkap"
+                label="Full Name"
                 value={effectiveName}
                 onChange={(e) => setNameOverride(e.target.value)}
                 error={errors.name}
@@ -292,12 +292,13 @@ export function JadiTutorForm() {
             </div>
             <Input
               id="tutor-app-cohort"
-              label="Angkatan"
+              label="Cohort Year"
               type="number"
               min={2018}
               max={2030}
               value={cohort}
               onChange={(e) => setCohort(e.target.value)}
+              className="tabular-nums"
               required
             />
           </div>
@@ -305,38 +306,28 @@ export function JadiTutorForm() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
               id="tutor-app-dept"
-              label="Departemen ITS"
-              placeholder="Contoh: Matematika / Fisika / Informatika"
+              label="ITS Department"
+              placeholder="e.g. Mathematics / Physics / Informatics"
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
               required
             />
-            <div className="space-y-1.5">
-              <label
-                htmlFor="tutor-app-mode"
-                className="block text-sm font-medium text-[#263238]"
-              >
-                Mode Mengajar
-              </label>
-              <select
-                id="tutor-app-mode"
-                value={teachingMode}
-                onChange={(e) =>
-                  setTeachingMode(e.target.value as TutorLocation)
-                }
-                className="min-h-11 w-full rounded-xl border border-[#CBD6DE] bg-white px-3.5 text-sm text-[#263238]"
-              >
-                <option value="hybrid">Hybrid (Online &amp; Kampus ITS)</option>
-                <option value="online">Online (Zoom / Meet)</option>
-                <option value="offline">Offline (Kampus ITS Sukolilo)</option>
-              </select>
-            </div>
+            <Select
+              id="tutor-app-mode"
+              label="Teaching Mode"
+              value={teachingMode}
+              onChange={(e) => setTeachingMode(e.target.value as TutorLocation)}
+            >
+              <option value="hybrid">Hybrid (Online &amp; ITS Campus)</option>
+              <option value="online">Online (Google Meet / Zoom)</option>
+              <option value="offline">In-Person (ITS Sukolilo Campus)</option>
+            </Select>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium text-[#263238]">
-                Bahasa Pengantar
+                Teaching Languages
               </legend>
               <div className="flex flex-wrap gap-2">
                 {(
@@ -350,11 +341,12 @@ export function JadiTutorForm() {
                     <button
                       key={item.code}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => toggleLanguage(item.code)}
-                      className={`cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-medium ${
+                      className={`min-h-11 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
                         active
-                          ? "border-[#3979A5] bg-[#3979A5] text-white"
-                          : "border-[#CBD6DE] bg-white text-[#263238]"
+                          ? "border-[#285B7B] bg-[#285B7B] text-white"
+                          : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
                       }`}
                     >
                       {item.label}
@@ -366,8 +358,8 @@ export function JadiTutorForm() {
 
             <Input
               id="tutor-app-spots"
-              label="Lokasi Kampus Favorit (opsional, pisahkan koma)"
-              placeholder="Perpustakaan ITS, Kantin Pusat"
+              label="Preferred ITS Campus Spots (Optional, comma-separated)"
+              placeholder="ITS Central Library, Student Center"
               value={campusSpots}
               onChange={(e) => setCampusSpots(e.target.value)}
             />
@@ -375,18 +367,18 @@ export function JadiTutorForm() {
 
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-[#263238]">
-              Mata Kuliah yang Diajarkan
+              Courses You Can Teach
             </legend>
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-2.5">
               {courses.map((course) => {
                 const checked = selectedCourseIds.includes(course.id);
                 return (
                   <label
                     key={course.id}
-                    className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-2 text-sm ${
+                    className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm transition-colors ${
                       checked
-                        ? "border-[#3979A5] bg-[#EAF2F7] font-semibold text-[#285B7B]"
-                        : "border-[#CBD6DE] bg-white text-[#263238]"
+                        ? "border-[#285B7B] bg-[#EAF2F7] font-semibold text-[#285B7B]"
+                        : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
                     }`}
                   >
                     <input
@@ -400,15 +392,15 @@ export function JadiTutorForm() {
               })}
             </div>
             {errors.courseIds ? (
-              <p role="alert" className="text-xs font-medium text-red-700">
+              <p role="alert" className="text-xs font-medium text-[#991B1B]">
                 {errors.courseIds}
               </p>
             ) : null}
           </fieldset>
 
-          <fieldset className="space-y-2">
+          <fieldset className="space-y-2.5">
             <legend className="text-sm font-medium text-[#263238]">
-              Subtopik yang Dikuasai
+              Topics You Cover
             </legend>
             {availableTopics.length > 0 ? (
               <div className="flex flex-wrap gap-2">
@@ -417,10 +409,10 @@ export function JadiTutorForm() {
                   return (
                     <label
                       key={topic}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs ${
+                      className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
                         checked
-                          ? "border-[#3979A5] bg-[#3979A5] text-white"
-                          : "border-[#CBD6DE] bg-white text-[#263238]"
+                          ? "border-[#285B7B] bg-[#285B7B] text-white"
+                          : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
                       }`}
                     >
                       <input
@@ -435,14 +427,14 @@ export function JadiTutorForm() {
                 })}
               </div>
             ) : (
-              <p className="text-xs text-[#5B686D]">
-                Pilih minimal satu mata kuliah untuk menampilkan subtopik.
+              <p className="text-xs text-[#4A5960]">
+                Select at least one course above to see suggested topics.
               </p>
             )}
             <Input
               id="tutor-app-custom-topics"
-              label="Subtopik Tambahan (opsional, pisahkan dengan koma)"
-              placeholder="Contoh: Persiapan ETS, Soal Cerita Newton"
+              label="Additional Subtopics (Optional, comma-separated)"
+              placeholder="e.g. ETS Past Papers, Rotational Dynamics"
               value={customTopics}
               onChange={(e) => setCustomTopics(e.target.value)}
               error={errors.topics}
@@ -451,9 +443,9 @@ export function JadiTutorForm() {
 
           <Textarea
             id="tutor-app-bio"
-            label="Bio &amp; Pengalaman Mengajar Singkat"
+            label="Teaching Bio &amp; Experience"
             rows={3}
-            placeholder="Jelaskan nilai mata kuliah / pengalaman asdos dan gaya mengajar Anda (minimal 15 karakter)..."
+            placeholder="Share your course grade, lab/TA background, and how you structure a 60-minute session (min. 15 characters)..."
             value={bio}
             onChange={(e) => setBio(e.target.value)}
             error={errors.bio}
@@ -462,47 +454,48 @@ export function JadiTutorForm() {
 
           <Input
             id="tutor-app-rate"
-            label="Tarif per Sesi 60 Menit (IDR)"
+            label="Rate per 60-Minute Session (IDR)"
             type="text"
             inputMode="numeric"
             placeholder="35000"
             value={hourlyRateRaw}
             onChange={(e) => setHourlyRateRaw(e.target.value)}
-            helperText="Rekomendasi daya beli maba ITS: Rp15.000 – Rp45.000."
+            helperText="Recommended ITS student range: Rp15.000 to Rp45.000 (100% goes to the tutor during pilot)."
             error={errors.hourlyRate}
+            className="tabular-nums"
             required
           />
 
-          <fieldset className="space-y-2">
+          <fieldset className="space-y-2.5">
             <legend className="text-sm font-medium text-[#263238]">
-              Jadwal Tersedia Mingguan (WIB)
+              Weekly Available Slots (WIB)
             </legend>
             <div className="flex flex-wrap gap-2">
               {PRESET_SLOTS.map((slot) => {
-                const checked = selectedSlots.includes(slot);
+                const checked = selectedSlots.includes(slot.value);
                 return (
                   <label
-                    key={slot}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs ${
+                    key={slot.value}
+                    className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-medium transition-colors ${
                       checked
-                        ? "border-[#3979A5] bg-[#EAF2F7] font-medium text-[#285B7B]"
-                        : "border-[#CBD6DE] bg-white text-[#5B686D]"
+                        ? "border-[#285B7B] bg-[#EAF2F7] font-semibold text-[#285B7B]"
+                        : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() => toggleSlot(slot)}
+                      onChange={() => toggleSlot(slot.value)}
                     />
-                    {slot}
+                    {slot.label}
                   </label>
                 );
               })}
             </div>
             <Input
               id="tutor-app-custom-slot"
-              label="Jadwal Lainnya (opsional, pisahkan koma)"
-              placeholder="Contoh: Rabu 15:00 WIB, Sabtu 19:00 WIB"
+              label="Custom WIB Slots (Optional, comma-separated)"
+              placeholder="e.g. Rabu 15:00 WIB, Sabtu 19:00 WIB"
               value={customSlot}
               onChange={(e) => setCustomSlot(e.target.value)}
               error={errors.slots}
@@ -514,12 +507,11 @@ export function JadiTutorForm() {
               htmlFor="tutor-proof-file"
               className="block text-sm font-semibold text-[#263238]"
             >
-              Unggah Bukti Transkrip Nilai (≥ AB) atau SK Asdos (Wajib)
+              Academic Credential Proof (Grade AB/A Transcript or TA Letter)
             </label>
-            <p className="text-xs text-[#5B686D]">
-              Pastikan NRP pada tangkapan layar sesuai dengan email ITS akun
-              Anda. Berkas disimpan privat dan dihapus otomatis setelah
-              diverifikasi.
+            <p className="text-xs text-[#4A5960]">
+              Make sure your NRP on the screenshot matches your ITS account.
+              Files are kept private and deleted automatically once reviewed.
             </p>
             <input
               id="tutor-proof-file"
@@ -527,13 +519,13 @@ export function JadiTutorForm() {
               accept="image/*,.pdf"
               onChange={handleProofChange}
               required
-              className="block w-full rounded-xl border border-[#CBD6DE] bg-white px-3 py-2 text-xs text-[#263238]"
+              className="block min-h-11 w-full rounded-xl border border-[#7A8E9B] bg-white px-3 py-2 text-xs text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
             />
           </div>
 
           <div className="space-y-3 rounded-2xl border border-[#CBD6DE] bg-white p-4">
             <p className="text-sm font-semibold text-[#263238]">
-              Data Rekening / E-Wallet Pencairan Honor
+              Payout Bank or E-Wallet Account
             </p>
             <div className="grid gap-3 sm:grid-cols-3">
               <Input
@@ -545,14 +537,14 @@ export function JadiTutorForm() {
               />
               <Input
                 id="payout-name"
-                label="Nama Pemilik"
-                placeholder="Sesuai rekening"
+                label="Account Holder Name"
+                placeholder="Name on account"
                 value={payoutName}
                 onChange={(e) => setPayoutName(e.target.value)}
               />
               <Input
                 id="payout-number"
-                label="Nomor Rekening / HP"
+                label="Account / Wallet Number"
                 placeholder="0812xxxxxxxx"
                 value={payoutNumber}
                 onChange={(e) => setPayoutNumber(e.target.value)}
@@ -568,30 +560,33 @@ export function JadiTutorForm() {
 
           <Button type="submit" disabled={submitting}>
             {submitting
-              ? "Mengunggah & Mengirim Pengajuan..."
-              : "Kirim Pengajuan Tutor"}
+              ? "Uploading & Submitting Application..."
+              : "Submit Tutor Application"}
           </Button>
         </form>
       </Card>
 
       {applications.length > 0 ? (
-        <section className="space-y-3" aria-labelledby="riwayat-pengajuan-heading">
+        <section
+          className="space-y-3"
+          aria-labelledby="tutor-applications-heading"
+        >
           <h2
-            id="riwayat-pengajuan-heading"
-            className="text-base font-semibold text-[#263238]"
+            id="tutor-applications-heading"
+            className="text-base font-semibold text-[#263238] tabular-nums"
           >
-            Riwayat Pengajuan Tutor Anda ({applications.length})
+            Your Tutor Applications ({applications.length})
           </h2>
           <div className="space-y-3">
             {applications.map((app) => (
-              <Card key={app.id} className="space-y-2 rounded-2xl border-[#CBD6DE]">
+              <Card key={app.id} className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-semibold text-[#263238]">
                       {app.name}
                     </h3>
-                    <p className="text-xs text-[#5B686D]">
-                      Diajukan {formatWibDateTime(app.createdAt)}
+                    <p className="text-xs text-[#4A5960]">
+                      Submitted {formatWibDateTime(app.createdAt)}
                     </p>
                   </div>
                   <Badge
@@ -604,16 +599,16 @@ export function JadiTutorForm() {
                     }
                   >
                     {app.status === "approved"
-                      ? "Disetujui & Aktif"
+                      ? "Approved & Live"
                       : app.status === "rejected"
-                        ? "Ditolak"
-                        : "Menunggu Verifikasi"}
+                        ? "Rejected"
+                        : "Pending Review"}
                   </Badge>
                 </div>
-                <p className="text-sm text-[#5B686D]">{app.bio}</p>
+                <p className="text-sm text-[#4A5960]">{app.bio}</p>
                 {app.rejectionReason ? (
                   <Notice tone="emphasis">
-                    Alasan penolakan: {app.rejectionReason}
+                    Review note: {app.rejectionReason}
                   </Notice>
                 ) : null}
                 <div className="flex flex-wrap gap-1.5 text-xs">
@@ -626,9 +621,9 @@ export function JadiTutorForm() {
                     <Badge key={topic}>{topic}</Badge>
                   ))}
                 </div>
-                <p className="text-xs text-[#5B686D]">
-                  Tarif: <strong>{formatIdr(app.hourlyRate)}</strong> / 60 menit
-                  • Jadwal: {app.slots.join(", ")}
+                <p className="text-xs text-[#4A5960] tabular-nums">
+                  Rate: <strong>{formatIdr(app.hourlyRate)}</strong> / 60 min ·
+                  Slots: {app.slots.join(", ")}
                 </p>
               </Card>
             ))}

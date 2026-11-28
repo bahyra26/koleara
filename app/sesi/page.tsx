@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
 import { useAuth } from "@/features/auth/useAuth";
@@ -22,12 +22,12 @@ type SessionTab =
   | "closed";
 
 const TABS: Array<{ id: SessionTab; label: string }> = [
-  { id: "all", label: "Semua" },
-  { id: "pending", label: "Menunggu" },
-  { id: "payment", label: "Perlu Dibayar" },
-  { id: "scheduled", label: "Terjadwal" },
-  { id: "completed", label: "Selesai" },
-  { id: "closed", label: "Dibatalkan" },
+  { id: "all", label: "All" },
+  { id: "pending", label: "Pending" },
+  { id: "payment", label: "Needs Payment" },
+  { id: "scheduled", label: "Scheduled" },
+  { id: "completed", label: "Completed" },
+  { id: "closed", label: "Closed" },
 ];
 
 function getStatusMeta(status: BookingStatus): {
@@ -37,53 +37,53 @@ function getStatusMeta(status: BookingStatus): {
   switch (status) {
     case "requested":
       return {
-        label: "Menunggu Tutor",
-        badgeClass: "bg-[#EAF2F7] text-[#285B7B] border-[#B9D2E2]",
+        label: "Awaiting Tutor",
+        badgeClass: "bg-[#EAF2F7] text-[#285B7B] border-[#8EB4CE]",
       };
     case "offered":
       return {
-        label: "Penawaran Chat",
-        badgeClass: "bg-[#EAF2F7] text-[#285B7B] border-[#B9D2E2]",
+        label: "Session Offer",
+        badgeClass: "bg-[#EAF2F7] text-[#285B7B] border-[#8EB4CE]",
       };
     case "accepted":
       return {
-        label: "Menunggu Pembayaran",
-        badgeClass: "bg-[#FEF3C7] text-[#92400E] border-[#FCD34D]",
+        label: "Awaiting Payment",
+        badgeClass: "bg-[#FEF3C7] text-[#78350F] border-[#D97706]",
       };
     case "paid":
       return {
-        label: "Terjadwal (Lunas)",
-        badgeClass: "bg-[#DCFCE7] text-[#166534] border-[#86EFAC]",
+        label: "Scheduled (Paid)",
+        badgeClass: "bg-[#DCFCE7] text-[#166534] border-[#4ADE80]",
       };
     case "tutor_marked_done":
       return {
-        label: "Menunggu Konfirmasi",
-        badgeClass: "bg-[#DBEAFE] text-[#1E40AF] border-[#93C5FD]",
+        label: "Confirm Completion",
+        badgeClass: "bg-[#DBEAFE] text-[#1E3A8A] border-[#60A5FA]",
       };
     case "completed":
       return {
-        label: "Selesai",
-        badgeClass: "bg-[#215273] text-white border-[#215273]",
+        label: "Completed",
+        badgeClass: "bg-[#285B7B] text-white border-[#285B7B]",
       };
     case "declined":
       return {
-        label: "Ditolak Tutor",
-        badgeClass: "bg-[#F8EEEE] text-[#9A4A4A] border-[#E7C6C6]",
+        label: "Declined by Tutor",
+        badgeClass: "bg-[#FDF3F3] text-[#7A2727] border-[#D48A8A]",
       };
     case "cancelled":
       return {
-        label: "Dibatalkan",
-        badgeClass: "bg-neutral-100 text-neutral-600 border-neutral-300",
+        label: "Cancelled",
+        badgeClass: "bg-[#F2F5F7] text-[#4A5960] border-[#CBD6DE]",
       };
     case "expired":
       return {
-        label: "Kedaluwarsa",
-        badgeClass: "bg-neutral-100 text-neutral-600 border-neutral-300",
+        label: "Expired",
+        badgeClass: "bg-[#F2F5F7] text-[#4A5960] border-[#CBD6DE]",
       };
     case "disputed":
       return {
-        label: "Dalam Investigasi",
-        badgeClass: "bg-[#FEE2E2] text-[#991B1B] border-[#FCA5A5]",
+        label: "Under Review",
+        badgeClass: "bg-[#FEE2E2] text-[#991B1B] border-[#F87171]",
       };
   }
 }
@@ -129,7 +129,8 @@ export default function MySessionsPage() {
     [courses]
   );
   const tutorMap = useMemo(
-    () => new Map((tutorResults ?? []).map((item) => [item.tutor.id, item.tutor])),
+    () =>
+      new Map((tutorResults ?? []).map((item) => [item.tutor.id, item.tutor])),
     [tutorResults]
   );
 
@@ -140,35 +141,32 @@ export default function MySessionsPage() {
 
   if (!hydrated) {
     return (
-      <div className="py-12 text-center text-sm text-[#5B686D]">
-        Memuat daftar sesi Anda...
-      </div>
+      <Card>
+        <p className="text-sm text-[#4A5960]">Loading your sessions...</p>
+      </Card>
     );
   }
 
   if (!user || !sessionToken) {
     return (
       <div className="mx-auto max-w-lg py-10">
-        <Card className="space-y-4 rounded-[26px] border-[#CBD6DE] p-6 text-center sm:p-8">
+        <Card className="space-y-4 text-center">
           <h1 className="text-xl font-semibold text-[#263238]">
-            Masuk untuk Melihat Sesi Anda
+            Sign In to View Your Sessions
           </h1>
-          <p className="text-sm text-[#5B686D]">
-            Pantau permintaan sesi, status verifikasi pembayaran QRIS, link
-            meeting, dan ulasan tutor secara realtime.
+          <p className="text-sm text-[#4A5960]">
+            Track session requests, QRIS escrow verification, meeting links, and
+            post-session reviews in real time.
           </p>
-          <div className="flex justify-center gap-3">
-            <Link
-              href="/login?next=%2Fsesi"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#285B7B] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1E4761]"
-            >
-              Login Email ITS
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link href="/login?next=%2Fsesi" className={buttonClasses()}>
+              Sign In with ITS Email
             </Link>
             <Link
               href="/cari"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#CBD6DE] px-5 text-sm font-medium text-[#263238] hover:bg-[#F5F8FA]"
+              className={buttonClasses({ variant: "outline" })}
             >
-              Cari Tutor
+              Find a Tutor
             </Link>
           </div>
         </Card>
@@ -178,40 +176,37 @@ export default function MySessionsPage() {
 
   return (
     <section className="space-y-6 pb-12 pt-2">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-[28px] border border-[#CBD6DE] bg-[#EAF2F7] px-6 py-6 sm:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-[#CBD6DE] bg-[#EAF2F7] px-6 py-6 sm:px-8">
         <div className="space-y-1.5">
-          <Badge variant="outline" className="border-[#3979A5] text-[#285B7B]">
-            Pelacak Sesi Realtime
-          </Badge>
           <h1 className="text-2xl font-semibold text-[#263238] sm:text-3xl">
-            Sesi Belajar Saya
+            My Learning Sessions
           </h1>
-          <p className="text-sm text-[#5B686D]">
-            Kelola jadwal sesi, selesaikan pembayaran QRIS statis, dan konfirmasi
-            penyelesaian sesi dengan aman.
+          <p className="max-w-2xl text-sm text-[#4A5960]">
+            Manage upcoming tutoring schedules, complete QRIS escrow payments,
+            and confirm finished sessions.
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Link
-            href="/cari"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#3979A5] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#285B7B]"
-          >
-            Cari Tutor Baru
+          <Link href="/cari" className={buttonClasses()}>
+            Book a Tutor
           </Link>
           {isTutor ? (
             <Link
               href="/dashboard-tutor"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#3979A5] bg-white px-5 text-sm font-semibold text-[#285B7B] transition-colors hover:bg-[#F5F9FC]"
+              className={buttonClasses({ variant: "outline" })}
             >
-              Dashboard Tutor
+              Tutor Dashboard
             </Link>
           ) : null}
         </div>
       </div>
 
-      {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter status sesi">
+        <div
+          className="flex flex-wrap gap-2"
+          role="tablist"
+          aria-label="Filter sessions by status"
+        >
           {TABS.map((tab) => {
             const count = (sessions ?? []).filter((b) =>
               matchesTab(b, tab.id)
@@ -224,16 +219,18 @@ export default function MySessionsPage() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-4 text-xs font-semibold transition-colors sm:text-sm ${
+                className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-xs font-semibold transition-colors sm:text-sm ${
                   active
                     ? "border-[#285B7B] bg-[#285B7B] text-white"
-                    : "border-[#CBD6DE] bg-white text-[#5B686D] hover:bg-[#F3F7FA]"
+                    : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
                 }`}
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] ${
-                    active ? "bg-white/20 text-white" : "bg-[#EAF2F7] text-[#285B7B]"
+                  className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-[#EAF2F7] text-[#285B7B]"
                   }`}
                 >
                   {count}
@@ -244,22 +241,22 @@ export default function MySessionsPage() {
         </div>
 
         {isTutor ? (
-          <div className="flex items-center gap-1 rounded-xl border border-[#CBD6DE] bg-white p-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#CBD6DE] bg-white p-1 text-xs">
             {(
               [
-                { id: "all", label: "Semua Peran" },
-                { id: "learner", label: "Sebagai Learner" },
-                { id: "tutor", label: "Sebagai Tutor" },
+                { id: "all", label: "All Roles" },
+                { id: "learner", label: "As Student" },
+                { id: "tutor", label: "As Tutor" },
               ] as const
             ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setRoleView(opt.id)}
-                className={`cursor-pointer rounded-lg px-3 py-1.5 font-medium transition-colors ${
+                className={`min-h-11 rounded-lg px-3.5 font-semibold transition-colors ${
                   roleView === opt.id
                     ? "bg-[#EAF2F7] text-[#285B7B]"
-                    : "text-[#5B686D] hover:text-[#263238]"
+                    : "text-[#4A5960] hover:text-[#263238]"
                 }`}
               >
                 {opt.label}
@@ -269,25 +266,24 @@ export default function MySessionsPage() {
         ) : null}
       </div>
 
-      {/* Session List */}
       {sessions === undefined ? (
-        <div className="py-10 text-center text-sm text-[#5B686D]">
-          Mengambil data sesi dari server...
-        </div>
-      ) : filteredSessions.length === 0 ? (
-        <Card className="rounded-[24px] border-[#CBD6DE] py-12 text-center">
-          <p className="text-base font-semibold text-[#263238]">
-            Belum ada sesi pada kategori ini
+        <Card>
+          <p className="text-sm text-[#4A5960]">
+            Fetching your sessions from Convex...
           </p>
-          <p className="mt-1 text-sm text-[#5B686D]">
-            Mulai cari tutor terverifikasi ITS dan ajukan jadwal yang cocok.
+        </Card>
+      ) : filteredSessions.length === 0 ? (
+        <Card className="py-12 text-center">
+          <h2 className="text-base font-semibold text-[#263238]">
+            No sessions in this view yet
+          </h2>
+          <p className="mt-1.5 text-sm text-[#4A5960]">
+            Browse verified ITS peer tutors and request a time slot that fits
+            your schedule.
           </p>
           <div className="mt-5">
-            <Link
-              href="/cari"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#3979A5] px-5 text-sm font-semibold text-white hover:bg-[#285B7B]"
-            >
-              Jelajahi Tutor Terverifikasi
+            <Link href="/cari" className={buttonClasses()}>
+              Browse Verified Tutors
             </Link>
           </div>
         </Card>
@@ -302,7 +298,7 @@ export default function MySessionsPage() {
             return (
               <Card
                 key={booking.id}
-                className="flex flex-col justify-between gap-4 rounded-[22px] border-[#CBD6DE] p-5 transition-shadow hover:shadow-sm sm:flex-row sm:items-center"
+                className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -312,67 +308,83 @@ export default function MySessionsPage() {
                       {statusMeta.label}
                     </span>
                     <Badge variant="muted">
-                      {isLearnerRole ? "Learner" : "Tutor"}
+                      {isLearnerRole ? "Student" : "Tutor"}
                     </Badge>
                     <Badge variant="outline">
                       {booking.meetingMode === "offline_its"
-                        ? "Tatap Muka ITS"
+                        ? "In-Person ITS"
                         : "Online"}
                     </Badge>
                   </div>
 
                   <div>
                     <h2 className="text-base font-semibold text-[#263238] sm:text-lg">
-                      {course ? `${course.name} — ` : ""}
+                      {course ? `${course.name}: ` : ""}
                       {booking.topic}
                     </h2>
-                    <p className="text-sm text-[#5B686D]">
+                    <p className="text-sm text-[#4A5960]">
                       {tutor
                         ? `Tutor: ${tutor.name} (${tutor.department})`
-                        : `ID Tutor: ${booking.tutorId}`}{" "}
-                      • {formatWibDateTime(booking.startAt)}
+                        : `Tutor ID: ${booking.tutorId}`}{" "}
+                      · {formatWibDateTime(booking.startAt)}
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5B686D]">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4A5960] tabular-nums">
                     <span>
-                      Paket: <strong>{booking.sessionCount ?? 1} sesi × 60 mnt</strong>
+                      Package:{" "}
+                      <strong>
+                        {booking.sessionCount ?? 1} session(s) x 60 min
+                      </strong>
                     </span>
                     <span>
-                      Total: <strong className="text-[#263238]">{formatIdr(booking.price)}</strong>
+                      Total:{" "}
+                      <strong className="text-[#263238]">
+                        {formatIdr(booking.price)}
+                      </strong>
                     </span>
                     <span className="font-mono">{booking.id}</span>
                   </div>
 
-                  {booking.status === "accepted" && booking.paymentDeadlineAt ? (
+                  {booking.status === "accepted" &&
+                  booking.paymentDeadlineAt ? (
                     <Notice tone="neutral" className="text-xs">
-                      Batas pembayaran: <strong>{formatWibDateTime(booking.paymentDeadlineAt)}</strong>
+                      Payment due by:{" "}
+                      <strong>
+                        {formatWibDateTime(booking.paymentDeadlineAt)}
+                      </strong>
                     </Notice>
                   ) : null}
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-                  <Link href={`/sesi/${booking.id}`} className="w-full sm:w-auto">
-                    <Button variant="primary" size="sm" fullWidth className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]">
-                      Buka Pelacak Sesi
-                    </Button>
+                <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:flex-col sm:items-end">
+                  <Link
+                    href={`/sesi/${booking.id}`}
+                    className={buttonClasses({
+                      size: "sm",
+                      className: "w-full sm:w-auto",
+                    })}
+                  >
+                    Open Session Room
                   </Link>
                   {booking.status === "accepted" && isLearnerRole ? (
                     <Link
                       href={`/pembayaran/${booking.id}`}
-                      className="w-full sm:w-auto"
+                      className={buttonClasses({
+                        variant: "outline",
+                        size: "sm",
+                        className: "w-full sm:w-auto",
+                      })}
                     >
-                      <Button variant="outline" size="sm" fullWidth>
-                        Bayar via QRIS
-                      </Button>
+                      Pay via QRIS
                     </Link>
                   ) : null}
                   {booking.conversationId ? (
                     <Link
                       href={`/chat/${booking.conversationId}`}
-                      className="text-xs font-medium text-[#3979A5] hover:underline"
+                      className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-[#285B7B] underline underline-offset-4 hover:text-[#1E4761]"
                     >
-                      Buka Ruang Chat
+                      Open Chat Thread
                     </Link>
                   ) : null}
                 </div>

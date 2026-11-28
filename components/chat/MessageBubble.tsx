@@ -14,22 +14,24 @@ export function MessageBubble({
 }: MessageBubbleProps) {
   return (
     <div className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}>
-      <span className="mb-1 text-[11px] text-neutral-500">{senderName}</span>
+      <span className="mb-1 text-[11px] font-medium text-[#4A5960]">
+        {senderName}
+      </span>
       <div
-        className={`max-w-[85%] rounded-lg px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words sm:max-w-[75%] ${
+        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap break-words sm:max-w-[75%] ${
           isMine
-            ? "bg-neutral-900 text-white"
-            : "border border-neutral-300 bg-neutral-50 text-neutral-900"
+            ? "bg-[#285B7B] text-white"
+            : "border border-[#CBD6DE] bg-white text-[#263238]"
         }`}
       >
         <p>{message.content}</p>
         <p
-          className={`mt-1 text-right text-[10px] ${
-            isMine ? "text-neutral-300" : "text-neutral-500"
+          className={`mt-1 text-right text-[11px] tabular-nums ${
+            isMine ? "text-[#DCEAF3]" : "text-[#5C6B73]"
           }`}
         >
           {formatWibTime(message.createdAt)}
-          {isMine ? (message.readAt ? " • Dibaca" : " • Terkirim") : ""}
+          {isMine ? (message.readAt ? " · Read" : " · Sent") : ""}
         </p>
       </div>
     </div>

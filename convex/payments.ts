@@ -17,6 +17,7 @@ import {
   mapUserDoc,
   resolveActorUser,
 } from "./lib/auth";
+import { validateStoredUpload } from "./lib/storageValidation";
 import { paymentModeValidator } from "./schema";
 import {
   bookingObjectValidator,
@@ -30,35 +31,66 @@ import {
   userObjectValidator,
 } from "./validators";
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 const ACTIVE_LOCK_STATUSES = new Set([
   "accepted",
   "paid",
   "tutor_marked_done",
+  "disputed",
   "completed",
 ]);
+
+function expandPaymentBookingWindows(row: {
+  startAt: number;
+  durationMinutes: number;
+  sessionCount?: number;
+  completedSessionsCount?: number;
+  status: string;
+}): Array<{ startAt: number; endAt: number }> {
+  const durMs = row.durationMinutes * 60_000;
+  if (row.status === "completed") {
+    return [{ startAt: row.startAt, endAt: row.startAt + durMs }];
+  }
+  const total = row.sessionCount ?? 1;
+  const done = row.completedSessionsCount ?? 0;
+  const remaining = Math.max(1, total - done);
+  const windows: Array<{ startAt: number; endAt: number }> = [];
+  for (let k = 0; k < remaining; k += 1) {
+    const s = row.startAt + k * WEEK_MS;
+    windows.push({ startAt: s, endAt: s + durMs });
+  }
+  return windows;
+}
 
 async function hasOtherActiveConflict(
   ctx: MutationCtx,
   booking: Doc<"bookings">,
 ): Promise<boolean> {
-  const newStart = booking.startAt;
-  const newEnd = booking.startAt + booking.durationMinutes * 60_000;
-  const windowStart = newStart - 60 * 60_000;
+  const count = booking.sessionCount ?? 1;
+  const candidateWindows = expandPaymentBookingWindows(booking);
+  const windowStart = booking.startAt - 3 * WEEK_MS - 60 * 60_000;
+  const windowEnd =
+    booking.startAt + (count - 1) * WEEK_MS + booking.durationMinutes * 60_000;
   const rows = await ctx.db
     .query("bookings")
     .withIndex("by_tutorId_and_startAt", (q) =>
       q
         .eq("tutorId", booking.tutorId)
         .gt("startAt", windowStart)
-        .lt("startAt", newEnd),
+        .lt("startAt", windowEnd),
     )
-    .take(50);
+    .take(100);
 
   return rows.some((other) => {
     if (other.appId === booking.appId) return false;
     if (!ACTIVE_LOCK_STATUSES.has(other.status)) return false;
-    const otherEnd = other.startAt + other.durationMinutes * 60_000;
-    return newStart < otherEnd && other.startAt < newEnd;
+    const otherWindows = expandPaymentBookingWindows(other);
+    return candidateWindows.some((cand) =>
+      otherWindows.some(
+        (ow) => cand.startAt < ow.endAt && ow.startAt < cand.endAt,
+      ),
+    );
   });
 }
 
@@ -166,7 +198,7 @@ export const updatePaymentConfig = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Akses admin diperlukan untuk mengubah konfigurasi QRIS.",
+        error: "Administrator access is required to update QRIS settings.",
       };
     }
 
@@ -176,15 +208,26 @@ export const updatePaymentConfig = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Nama merchant wajib 2–100 karakter.",
+        error: "Merchant name must be 2–100 characters.",
       };
     }
     if (instructions.length < 5 || instructions.length > 500) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Instruksi pembayaran wajib 5–500 karakter.",
+        error: "Checkout instructions must be 5–500 characters.",
       };
+    }
+
+    if (args.qrisStorageId) {
+      const check = await validateStoredUpload(
+        ctx,
+        args.qrisStorageId,
+        "qris_image",
+      );
+      if (!check.ok) {
+        return check;
+      }
     }
 
     const existing = await ctx.db
@@ -378,7 +421,7 @@ export const startPayment = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -390,7 +433,7 @@ export const startPayment = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Data pemesanan tidak ditemukan.",
+        error: "Booking not found.",
       };
     }
 
@@ -398,7 +441,7 @@ export const startPayment = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Hanya mahasiswa pemesan yang dapat membuka pembayaran ini.",
+        error: "Only the student who booked this session can open checkout.",
       };
     }
 
@@ -406,7 +449,7 @@ export const startPayment = mutation({
       return {
         ok: false as const,
         code: "ALREADY_PAID",
-        error: "Pemesanan ini sudah lunas. Pembayaran ulang tidak diperlukan.",
+        error: "This session has already been paid.",
       };
     }
 
@@ -414,8 +457,7 @@ export const startPayment = mutation({
       return {
         ok: false as const,
         code: "NOT_ACCEPTED",
-        error:
-          "Checkout hanya tersedia untuk sesi yang sudah diterima tutor.",
+        error: "Checkout is only available once the tutor accepts the session.",
       };
     }
 
@@ -430,7 +472,7 @@ export const startPayment = mutation({
         return {
           ok: false as const,
           code: "ALREADY_PAID",
-          error: "Pembayaran ini sudah selesai.",
+          error: "This payment is already verified.",
         };
       }
       return {
@@ -476,7 +518,7 @@ export const submitDemoProof = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -488,7 +530,7 @@ export const submitDemoProof = mutation({
       return {
         ok: false as const,
         code: "BOOKING_NOT_FOUND",
-        error: "Data pemesanan tidak ditemukan.",
+        error: "Booking not found.",
       };
     }
 
@@ -496,7 +538,7 @@ export const submitDemoProof = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Hanya mahasiswa pemesan yang dapat mengirim bukti transfer.",
+        error: "Only the student who booked this session can submit a receipt.",
       };
     }
 
@@ -504,17 +546,28 @@ export const submitDemoProof = mutation({
       return {
         ok: false as const,
         code: "NOT_ACCEPTED",
-        error: "Pemesanan ini tidak dalam status siap dibayar.",
+        error: "This booking is not awaiting payment.",
       };
     }
 
     if (args.proofStorageId) {
-      const meta = await ctx.db.system.get("_storage", args.proofStorageId);
-      if (!meta) {
+      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
+      if (!check.ok) {
+        return check;
+      }
+
+      const recentPayments = await ctx.db.query("payments").order("desc").take(200);
+      const reusedElsewhere = recentPayments.some(
+        (p) =>
+          p.bookingId !== booking.appId &&
+          p.proofStorageId !== undefined &&
+          p.proofStorageId === args.proofStorageId,
+      );
+      if (reusedElsewhere) {
         return {
           ok: false as const,
-          code: "FILE_NOT_FOUND",
-          error: "File bukti pembayaran tidak ditemukan di penyimpanan.",
+          code: "DUPLICATE_PROOF_FILE",
+          error: "This receipt file has already been submitted for another booking.",
         };
       }
     }
@@ -528,14 +581,14 @@ export const submitDemoProof = mutation({
       return {
         ok: false as const,
         code: "ALREADY_PAID",
-        error: "Pembayaran ini sudah terverifikasi.",
+        error: "This payment has already been verified.",
       };
     }
     if (existing?.status === "pending_verification") {
       return {
         ok: false as const,
         code: "ALREADY_SUBMITTED",
-        error: "Bukti transfer sudah dikirim dan sedang menunggu verifikasi admin.",
+        error: "A transfer receipt has already been submitted and is awaiting admin review.",
       };
     }
 
@@ -603,7 +656,7 @@ export const simulateVerification = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Akses admin tidak valid.",
+        error: "Invalid administrator access.",
       };
     }
 
@@ -622,7 +675,7 @@ export const simulateVerification = mutation({
       return {
         ok: false as const,
         code: "PAYMENT_NOT_FOUND",
-        error: "Data pembayaran tidak ditemukan.",
+        error: "Payment record not found.",
       };
     }
 
@@ -633,8 +686,7 @@ export const simulateVerification = mutation({
       return {
         ok: false as const,
         code: "INVALID_STATE",
-        error:
-          "Verifikasi hanya dapat dijalankan saat status Menunggu Verifikasi.",
+        error: "Verification can only run while payment is pending review.",
       };
     }
 
@@ -644,7 +696,7 @@ export const simulateVerification = mutation({
           ok: false as const,
           code: "SCHEDULE_CONFLICT",
           error:
-            "Slot jadwal ini sudah terisi sesi aktif lain. Batalkan/refund pembayaran ini.",
+            "This schedule slot was already claimed by another active session. Reject/refund this payment.",
         };
       }
 
@@ -677,8 +729,8 @@ export const simulateVerification = mutation({
       if (learner) {
         await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
           to: learner.email,
-          subject: `[KOLEARA] Pembayaran terverifikasi — Sesi ${booking.topic} terjadwal`,
-          html: `<p>Halo ${escapeHtml(learner.name)},</p><p>Pembayaran sebesar <strong>Rp${payment.amount.toLocaleString("id-ID")}</strong> telah diverifikasi. Link meeting dan kontak WhatsApp tutor sekarang sudah terbuka di halaman Sesi Saya.</p>`,
+          subject: `[KOLEARA] Payment Verified: ${booking.topic} Scheduled`,
+          html: `<p>Hi ${escapeHtml(learner.name)},</p><p>Your escrow payment of <strong>Rp${payment.amount.toLocaleString("id-ID")}</strong> has been verified. The meeting link and tutor WhatsApp contact are now unlocked in My Sessions.</p>`,
         });
       }
       if (tutor) {
@@ -689,8 +741,8 @@ export const simulateVerification = mutation({
         if (tutorUser) {
           await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
             to: tutorUser.email,
-            subject: `[KOLEARA] Sesi ${booking.topic} sudah dibayar learner`,
-            html: `<p>Halo ${escapeHtml(tutor.name)},</p><p>Pembayaran learner untuk sesi <strong>${safeTopic}</strong> telah masuk ke escrow KOLEARA. Silakan pastikan link meeting/lokasi sudah terisi di Dashboard Tutor.</p>`,
+            subject: `[KOLEARA] Session ${booking.topic} Paid into Escrow`,
+            html: `<p>Hi ${escapeHtml(tutor.name)},</p><p>The student payment for <strong>${safeTopic}</strong> is now held in KOLEARA escrow. Please ensure your meeting link or campus spot is set in Tutor Dashboard.</p>`,
           });
         }
       }
@@ -704,7 +756,7 @@ export const simulateVerification = mutation({
 
     const rejectionReason =
       args.rejectionReason?.trim().slice(0, 300) ||
-      "Verifikasi bukti pembayaran ditolak oleh admin. Silakan unggah ulang bukti transfer yang jelas.";
+      "Transfer receipt was declined by admin. Please upload a clear payment screenshot.";
     await ctx.db.patch("payments", payment._id, {
       status: "rejected",
       verifiedAt: now,
@@ -899,7 +951,7 @@ export const handleMidtransWebhookInternal = internalMutation({
           paidAt: now,
           refundedAt: now,
           rejectionReason:
-            "Pembayaran diterima setelah batas waktu habis atau slot sudah terisi; masuk antrean refund penuh.",
+            "Payment arrived after deadline or schedule conflict; queued for full refund.",
         });
         await ctx.db.patch("bookings", booking._id, {
           status: "cancelled",
@@ -908,7 +960,7 @@ export const handleMidtransWebhookInternal = internalMutation({
           escrowStatus: "refunded",
           declineReason:
             booking.declineReason ??
-            "Pembayaran masuk setelah batas waktu / slot terisi — refund penuh.",
+            "Payment arrived after deadline or slot conflict (full refund).",
         });
         return { handled: true, status: "refund_required" };
       }
@@ -943,7 +995,7 @@ export const handleMidtransWebhookInternal = internalMutation({
       await ctx.db.patch("payments", payment._id, {
         status: "rejected",
         midtransTransactionId: args.transactionId,
-        rejectionReason: `Transaksi Midtrans ${args.transactionStatus}.`,
+        rejectionReason: `Midtrans transaction ${args.transactionStatus}.`,
       });
       if (booking.status === "accepted") {
         await ctx.db.patch("bookings", booking._id, {

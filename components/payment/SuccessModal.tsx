@@ -17,55 +17,55 @@ export function SuccessModal({ open, data, onClose }: SuccessModalProps) {
   return (
     <Modal
       open={open}
-      title="Pembayaran Terverifikasi"
+      title="Payment Verified"
       onClose={onClose}
       footer={
         <>
           <Button variant="outline" size="sm" onClick={onClose}>
-            Tutup
+            Close
           </Button>
           <Link
             href={`/sesi/${booking.id}`}
             onClick={onClose}
             className={buttonClasses({ size: "sm" })}
           >
-            Buka Detail Sesi
+            Open Session Room
           </Link>
         </>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-3.5">
         <div className="flex items-center gap-2">
-          <Badge variant="solid">Lunas &amp; Dana Ditahan (Escrow)</Badge>
+          <Badge variant="solid">Paid &amp; Held in Escrow</Badge>
         </div>
 
-        <p className="text-sm text-[#5B686D]">
-          Pembayaran Anda sudah terverifikasi. Link meeting / lokasi temu dan
-          kontak WhatsApp tutor sekarang sudah terbuka di halaman Detail Sesi.
+        <p className="text-sm text-[#4A5960]">
+          Your payment has been verified. The meeting link, campus location, and
+          tutor WhatsApp contact are now unlocked in your Session Room.
         </p>
 
-        <dl className="space-y-1.5 rounded-xl border border-[#CBD6DE] bg-[#F5F9FC] p-3 text-xs">
+        <dl className="space-y-1.5 rounded-xl border border-[#CBD6DE] bg-[#F5F9FC] p-3.5 text-xs">
           <div className="flex justify-between gap-2">
-            <dt className="text-[#5B686D]">Tutor</dt>
+            <dt className="text-[#4A5960]">Tutor</dt>
             <dd className="font-medium text-[#263238]">{tutor.name}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-[#5B686D]">Mata Kuliah</dt>
+            <dt className="text-[#4A5960]">Course</dt>
             <dd className="font-medium text-[#263238]">{course.name}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-[#5B686D]">Topik</dt>
+            <dt className="text-[#4A5960]">Topic</dt>
             <dd className="font-medium text-[#263238]">{booking.topic}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-[#5B686D]">Jadwal</dt>
+            <dt className="text-[#4A5960]">Schedule</dt>
             <dd className="font-medium text-[#263238]">
               {formatWibDateTime(booking.startAt)}
             </dd>
           </div>
           <div className="flex justify-between gap-2 border-t border-[#CBD6DE] pt-1.5">
-            <dt className="font-medium text-[#5B686D]">Total</dt>
-            <dd className="font-bold text-[#263238]">
+            <dt className="font-medium text-[#4A5960]">Total</dt>
+            <dd className="font-bold text-[#263238] tabular-nums">
               {formatIdr(payment.amount)}
             </dd>
           </div>

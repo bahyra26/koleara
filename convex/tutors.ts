@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { generateAppId, mapTutorDoc, resolveActorUser } from "./lib/auth";
+import { validateStoredUpload } from "./lib/storageValidation";
 import { rankVerifiedTutors } from "./matching";
 import { languageValidator, tutorLocationValidator } from "./schema";
 import {
@@ -165,7 +166,7 @@ export const upsertTutorAvailabilitySlots = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -177,7 +178,7 @@ export const upsertTutorAvailabilitySlots = mutation({
       return {
         ok: false as const,
         code: "TUTOR_NOT_FOUND",
-        error: "Profil tutor tidak ditemukan untuk akun ini.",
+        error: "Verified tutor profile not found for this account.",
       };
     }
 
@@ -185,7 +186,7 @@ export const upsertTutorAvailabilitySlots = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Jumlah slot aktif harus antara 1–35 slot per minggu.",
+        error: "Active weekly availability must contain 1–35 slots.",
       };
     }
 
@@ -208,14 +209,14 @@ export const upsertTutorAvailabilitySlots = mutation({
         return {
           ok: false as const,
           code: "INVALID_INPUT",
-          error: "Format hari (0–6) atau jam (HH:MM) slot tidak valid.",
+          error: "Invalid day (0–6) or time format (HH:MM).",
         };
       }
       if (s.endTime <= s.startTime) {
         return {
           ok: false as const,
           code: "INVALID_INPUT",
-          error: "Jam selesai slot harus lebih besar daripada jam mulai.",
+          error: "Slot end time must be later than start time.",
         };
       }
       const key = `${s.dayOfWeek}-${s.startTime}`;
@@ -368,7 +369,7 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu sebelum mendaftar jadi tutor.",
+        error: "Please sign in first before applying as a tutor.",
       };
     }
 
@@ -377,7 +378,7 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: `Nama lengkap wajib 2–${MAX_NAME_LENGTH} karakter.`,
+        error: `Full name must be 2–${MAX_NAME_LENGTH} characters.`,
       };
     }
 
@@ -388,7 +389,7 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Pilih minimal satu mata kuliah yang valid.",
+        error: "Select at least one valid course.",
       };
     }
 
@@ -402,7 +403,7 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Pilih atau tulis minimal satu topik yang valid.",
+        error: "Select or enter at least one valid subtopic.",
       };
     }
 
@@ -411,7 +412,7 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: `Bio singkat wajib 15–${MAX_BIO_LENGTH} karakter.`,
+        error: `Short bio must be 15–${MAX_BIO_LENGTH} characters.`,
       };
     }
 
@@ -423,7 +424,7 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Tarif per 60 menit harus bilangan bulat Rp1–Rp10.000.000.",
+        error: "60-minute session rate must be between Rp1 and Rp10,000,000.",
       };
     }
 
@@ -437,7 +438,7 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Tambahkan minimal satu jadwal tersedia yang valid.",
+        error: "Add at least one available weekly time slot.",
       };
     }
 
@@ -445,18 +446,14 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Format ID pengajuan tidak valid.",
+        error: "Invalid application ID format.",
       };
     }
 
     if (args.proofStorageId) {
-      const meta = await ctx.db.system.get("_storage", args.proofStorageId);
-      if (!meta) {
-        return {
-          ok: false as const,
-          code: "FILE_NOT_FOUND",
-          error: "Berkas bukti nilai/asdos tidak ditemukan di penyimpanan.",
-        };
+      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
+      if (!check.ok) {
+        return check;
       }
     }
 
@@ -466,7 +463,7 @@ export const submitApplication = mutation({
       return {
         ok: false as const,
         code: "COURSE_NOT_FOUND",
-        error: "Terdapat mata kuliah yang tidak terdaftar di katalog.",
+        error: "One or more selected courses are not in the catalog.",
       };
     }
 
@@ -482,7 +479,7 @@ export const submitApplication = mutation({
         return {
           ok: false as const,
           code: "CONFLICT",
-          error: "ID pengajuan sudah digunakan.",
+          error: "Application ID is already in use.",
         };
       }
       return {

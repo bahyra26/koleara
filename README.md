@@ -44,8 +44,10 @@ Configure Next.js variables in `.env.local` and backend secrets via `pnpm exec c
 |---|---|---|
 | `NEXT_PUBLIC_CONVEX_URL` | Next.js + Server | Convex deployment URL (`https://<deployment>.convex.cloud`) |
 | `KOLEARA_ADMIN_KEY` | Next.js + Convex | Shared admin secret (`x-admin-key` header / `/admin` console) |
-| `RESEND_API_KEY` | Convex | Resend API key for ITS student OTP & transactional emails |
-| `RESEND_FROM_EMAIL` | Convex | Verified sender address (e.g. `KOLEARA <noreply@yourdomain.com>`) |
+| `GMAIL_USER` | Convex | Free domain-less OTP & alert sender Gmail address (e.g. `koleara.its@gmail.com`) |
+| `GMAIL_APP_PASSWORD` | Convex | 16-char Google App Password for `smtp.gmail.com:465` (spaces stripped automatically) |
+| `BREVO_API_KEY` + `BREVO_SENDER_EMAIL` | Convex | Optional alternative free HTTP email sender (300/day, no domain required) |
+| `RESEND_API_KEY` + `RESEND_FROM_EMAIL` | Convex | Optional custom-domain sender via Resend |
 | `KOLEARA_ALLOW_DEMO_OTP` | Convex | Optional (`true` / `false`, default `false`). Enables `123456` demo OTP & local fallback only for non-production demos |
 | `MIDTRANS_SERVER_KEY` | Next.js + Convex | Optional Midtrans Server Key for automated QRIS generation & webhook verification |
 | `MIDTRANS_IS_PRODUCTION` | Convex | `true` for production Midtrans API, `false` for sandbox |

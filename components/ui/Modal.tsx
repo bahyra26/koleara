@@ -64,7 +64,7 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#182832]/55 p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -77,12 +77,12 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="w-full max-w-md rounded-lg border border-neutral-300 bg-white p-5 shadow-lg focus:outline-none"
+        className="w-full max-w-md rounded-2xl border border-[#CBD6DE] bg-white p-6 shadow-xl focus:outline-none"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 pb-3">
+        <div className="flex items-center justify-between gap-4 border-b border-[#E3EAEE] pb-3.5">
           <h2
             id={titleId}
-            className="text-base font-semibold text-neutral-900"
+            className="text-base font-semibold text-[#263238]"
           >
             {title}
           </h2>
@@ -90,14 +90,14 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
             variant="ghost"
             size="sm"
             onClick={onClose}
-            aria-label="Tutup dialog"
+            aria-label="Close dialog"
           >
-            Tutup
+            Close
           </Button>
         </div>
-        <div className="py-4 text-sm text-neutral-800">{children}</div>
+        <div className="py-4 text-sm text-[#263238]">{children}</div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 pt-3">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E3EAEE] pt-3.5">
             {footer}
           </div>
         ) : null}

@@ -154,14 +154,14 @@ export function Header() {
             >
               <span>Chat</span>
               {totalUnread > 0 ? (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#D99C9C] px-1.5 text-[11px] font-semibold text-white">
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#D99C9C] px-1.5 text-[11px] font-semibold text-white tabular-nums">
                   {totalUnread}
                 </span>
               ) : null}
             </Link>
             <Link
               href="/onboarding"
-              className="max-w-[140px] truncate text-[14px] font-medium text-[#5B686D] hover:text-[#3979A5]"
+              className="inline-flex min-h-11 max-w-[140px] items-center truncate text-[14px] font-medium text-[#5B686D] hover:text-[#3979A5]"
               title="Edit profile"
             >
               {user.name}
@@ -260,7 +260,7 @@ export function Header() {
                   >
                     <span>Chat ({user.name})</span>
                     {totalUnread > 0 ? (
-                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#D99C9C] px-1.5 text-[11px] font-semibold text-white">
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#D99C9C] px-1.5 text-[11px] font-semibold text-white tabular-nums">
                         {totalUnread}
                       </span>
                     ) : null}

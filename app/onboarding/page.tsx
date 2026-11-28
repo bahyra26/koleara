@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Input } from "@/components/ui/Input";
+import { Input, Select } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
 import { useAuth } from "@/features/auth/useAuth";
 import type { LanguageCode } from "@/lib/contracts";
@@ -39,8 +39,13 @@ function OnboardingForm() {
 
   if (!hydrated || !user) {
     return (
-      <div className="py-12 text-center text-sm text-[#5B686D]">
-        Memuat profil mahasiswa ITS...
+      <div className="mx-auto max-w-lg py-10">
+        <Card className="space-y-3">
+          <div className="h-6 w-48 rounded-lg bg-[#EAF2F7]" />
+          <p className="text-sm text-[#4A5960]">
+            Loading your ITS student profile...
+          </p>
+        </Card>
       </div>
     );
   }
@@ -81,22 +86,27 @@ function OnboardingForm() {
 
   return (
     <div className="mx-auto max-w-lg py-6">
-      <Card className="space-y-5 rounded-[26px] border-[#CBD6DE] p-6 sm:p-8">
-        <div className="space-y-1">
-          <Badge variant="outline">Lengkapi Profil ITS</Badge>
-          <h1 className="text-2xl font-semibold text-[#263238]">
-            Selamat datang di KOLEARA
-          </h1>
-          <p className="text-sm text-[#5B686D]">
-            NRP <strong>{nrp}</strong> telah terverifikasi. Lengkapi data di
-            bawah sekali saja sebelum mulai mencari tutor.
+      <Card className="space-y-5">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-2xl font-semibold text-[#263238]">
+              Complete Your ITS Profile
+            </h1>
+            <Badge variant="default" className="tabular-nums">
+              NRP {nrp}
+            </Badge>
+          </div>
+          <p className="text-sm text-[#4A5960]">
+            Add your department, cohort year, and active WhatsApp number so
+            verified tutors can coordinate sessions once payment is confirmed.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
             id="onboarding-name"
-            label="Nama Lengkap"
+            label="Full Name"
+            placeholder="e.g. Bima Pratama"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -105,52 +115,45 @@ function OnboardingForm() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
               id="onboarding-dept"
-              label="Departemen ITS"
-              placeholder="Contoh: Teknik Informatika"
+              label="ITS Department"
+              placeholder="e.g. Informatics Engineering"
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
               required
             />
             <Input
               id="onboarding-cohort"
-              label="Angkatan"
+              label="Cohort Year"
               type="number"
               min={2015}
               max={2035}
               value={cohortYear}
               onChange={(e) => setCohortYear(e.target.value)}
-              helperText="Otomatis dibaca dari digit 5–6 NRP."
+              helperText="Detected automatically from NRP digits 5 and 6."
+              className="tabular-nums"
               required
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="onboarding-lang"
-              className="block text-sm font-medium text-[#263238]"
-            >
-              Bahasa Pengantar Belajar
-            </label>
-            <select
-              id="onboarding-lang"
-              value={preferredLanguage}
-              onChange={(e) =>
-                setPreferredLanguage(e.target.value === "en" ? "en" : "id")
-              }
-              className="min-h-11 w-full rounded-xl border border-[#CBD6DE] bg-white px-3.5 text-sm text-[#263238]"
-            >
-              <option value="id">Bahasa Indonesia</option>
-              <option value="en">English (IUP / International Class)</option>
-            </select>
-          </div>
+          <Select
+            id="onboarding-lang"
+            label="Preferred Session Language"
+            value={preferredLanguage}
+            onChange={(e) =>
+              setPreferredLanguage(e.target.value === "en" ? "en" : "id")
+            }
+          >
+            <option value="id">Bahasa Indonesia</option>
+            <option value="en">English (IUP / International Class)</option>
+          </Select>
 
           <Input
             id="onboarding-whatsapp"
-            label="Nomor WhatsApp Aktif"
+            label="Active WhatsApp Number"
             placeholder="0812xxxxxxxx"
             value={whatsapp}
             onChange={(e) => setWhatsapp(e.target.value)}
-            helperText="Privasi terjaga: nomor WA hanya dibagikan ke lawan sesi setelah pembayaran terverifikasi."
+            helperText="Kept private: shared with your session partner only after payment is verified."
             required
           />
 
@@ -161,7 +164,7 @@ function OnboardingForm() {
           ) : null}
 
           <Button type="submit" fullWidth disabled={submitting}>
-            {submitting ? "Menyimpan Profil..." : "Simpan & Lanjutkan"}
+            {submitting ? "Saving Profile..." : "Save Profile & Continue"}
           </Button>
         </form>
       </Card>
@@ -173,8 +176,12 @@ export default function OnboardingPage() {
   return (
     <Suspense
       fallback={
-        <div className="py-12 text-center text-sm text-[#5B686D]">
-          Memuat halaman onboarding...
+        <div className="mx-auto max-w-lg py-10">
+          <Card>
+            <p className="text-sm text-[#4A5960]">
+              Loading profile setup...
+            </p>
+          </Card>
         </div>
       }
     >

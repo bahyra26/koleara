@@ -32,7 +32,7 @@ export const getOrCreateConversation = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Format ID percakapan tidak valid.",
+        error: "Invalid conversation ID format.",
       };
     }
 
@@ -53,14 +53,14 @@ export const getOrCreateConversation = mutation({
       return {
         ok: false as const,
         code: "USER_NOT_FOUND",
-        error: "Sesi login tidak ditemukan.",
+        error: "Login session not found.",
       };
     }
     if (!tutor || !tutor.verified) {
       return {
         ok: false as const,
         code: "TUTOR_NOT_FOUND",
-        error: "Tutor tidak ditemukan.",
+        error: "Verified tutor not found.",
       };
     }
     if (tutor.userId === learner.appId) {
@@ -68,7 +68,7 @@ export const getOrCreateConversation = mutation({
         ok: false as const,
         code: "SELF_CHAT_NOT_ALLOWED",
         error:
-          "Anda sedang menggunakan akun tutor ini. Ganti ke akun mahasiswa untuk menghubungi tutor ini.",
+          "You are signed in as this tutor. Switch to a student account to message this profile.",
       };
     }
 
@@ -266,7 +266,7 @@ export const listConversations = query({
           learner,
           tutor,
           peerName: isLearner ? tutor.name : learner.name,
-          peerRoleLabel: isLearner ? "Tutor" : "Mahasiswa",
+          peerRoleLabel: isLearner ? "Tutor" : "Student",
           lastMessage,
           unreadCount,
         };
@@ -351,7 +351,7 @@ export const sendMessage = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Sesi login tidak valid.",
+        error: "Invalid login session.",
       };
     }
 
@@ -360,21 +360,21 @@ export const sendMessage = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Pesan tidak boleh kosong.",
+        error: "Message cannot be empty.",
       };
     }
     if (trimmed.length > MAX_MESSAGE_LENGTH) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: `Pesan maksimal ${MAX_MESSAGE_LENGTH} karakter.`,
+        error: `Message must be at most ${MAX_MESSAGE_LENGTH} characters.`,
       };
     }
     if (args.appId !== undefined && !isValidAppId(args.appId)) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "ID pesan tidak valid.",
+        error: "Invalid message ID.",
       };
     }
 
@@ -387,7 +387,7 @@ export const sendMessage = mutation({
       return {
         ok: false as const,
         code: "CONVERSATION_NOT_FOUND",
-        error: "Percakapan tidak ditemukan.",
+        error: "Conversation not found.",
       };
     }
 
@@ -403,7 +403,7 @@ export const sendMessage = mutation({
       return {
         ok: false as const,
         code: "FORBIDDEN",
-        error: "Akun aktif bukan peserta percakapan ini.",
+        error: "Your account is not a participant in this conversation.",
       };
     }
 
@@ -422,7 +422,7 @@ export const sendMessage = mutation({
         return {
           ok: false as const,
           code: "CONFLICT",
-          error: "ID pesan sudah digunakan.",
+          error: "Message ID is already in use.",
         };
       }
       return {
@@ -489,7 +489,7 @@ export const markRead = mutation({
       return {
         ok: false,
         code: "INVALID_INPUT",
-        error: "ID pembaca atau sesi tidak valid.",
+        error: "Invalid reader session.",
       };
     }
 
@@ -501,7 +501,7 @@ export const markRead = mutation({
       return {
         ok: false,
         code: "CONVERSATION_NOT_FOUND",
-        error: "Percakapan tidak ditemukan.",
+        error: "Conversation not found.",
       };
     }
 
@@ -516,7 +516,7 @@ export const markRead = mutation({
       return {
         ok: false,
         code: "FORBIDDEN",
-        error: "Hanya peserta percakapan yang dapat menandai pesan dibaca.",
+        error: "Only conversation participants can mark messages as read.",
       };
     }
 

@@ -7,7 +7,7 @@ export default function ChatDetailPage() {
     <Suspense
       fallback={
         <Card>
-          <p className="text-sm text-neutral-600">Memuat percakapan...</p>
+          <p className="text-sm text-[#4A5960]">Loading conversation...</p>
         </Card>
       }
     >

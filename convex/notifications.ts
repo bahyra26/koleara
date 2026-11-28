@@ -1,10 +1,38 @@
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { env, internalAction } from "./_generated/server";
 import { escapeHtml } from "../lib/validators";
+
+export type EmailProviderKind = "gmail" | "brevo" | "resend";
 
 export function isVerifiedResendFromConfigured(): boolean {
   const from = env.RESEND_FROM_EMAIL?.trim().toLowerCase() ?? "";
   return Boolean(from) && !from.includes("onboarding@resend.dev");
+}
+
+export function resolveEmailProvider(): EmailProviderKind | null {
+  const gmailUser = env.GMAIL_USER?.trim();
+  const gmailPass = env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "").trim();
+  if (gmailUser && gmailPass) {
+    return "gmail";
+  }
+
+  const brevoKey = env.BREVO_API_KEY?.trim();
+  const brevoSender = env.BREVO_SENDER_EMAIL?.trim();
+  if (brevoKey && brevoSender) {
+    return "brevo";
+  }
+
+  const resendKey = env.RESEND_API_KEY?.trim();
+  if (resendKey && isVerifiedResendFromConfigured()) {
+    return "resend";
+  }
+
+  return null;
+}
+
+export function isTransactionalEmailConfigured(): boolean {
+  return resolveEmailProvider() !== null;
 }
 
 export const sendTransactionalEmail = internalAction({
@@ -19,14 +47,71 @@ export const sendTransactionalEmail = internalAction({
     skipped: v.optional(v.boolean()),
     error: v.optional(v.string()),
   }),
-  handler: async (_ctx, args) => {
-    const apiKey = env.RESEND_API_KEY?.trim();
-    if (!apiKey || !isVerifiedResendFromConfigured()) {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ sent: boolean; skipped?: boolean; error?: string }> => {
+    const provider = resolveEmailProvider();
+    if (!provider) {
       return { sent: false, skipped: true };
     }
 
-    const from = env.RESEND_FROM_EMAIL!.trim();
+    const cleanTo = args.to.replace(/[\r\n<> ]+/g, "").trim();
     const safeSubject = args.subject.replace(/[\r\n]+/g, " ").trim().slice(0, 180);
+
+    if (provider === "gmail") {
+      const gmailResult: { sent: boolean; error?: string } = await ctx.runAction(
+        internal.gmailNode.sendViaGmailSmtp,
+        {
+          to: cleanTo,
+          subject: safeSubject,
+          html: args.html,
+          text: args.text,
+        },
+      );
+      return gmailResult;
+    }
+
+    if (provider === "brevo") {
+      const apiKey = env.BREVO_API_KEY!.trim();
+      const senderEmail = env.BREVO_SENDER_EMAIL!.replace(/[\r\n<> ]+/g, "").trim();
+      const senderName = env.BREVO_SENDER_NAME?.trim() || "KOLEARA ITS";
+
+      try {
+        const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: {
+            "api-key": apiKey,
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            sender: { name: senderName, email: senderEmail },
+            to: [{ email: cleanTo }],
+            subject: safeSubject,
+            htmlContent: args.html,
+            ...(args.text ? { textContent: args.text } : {}),
+          }),
+        });
+
+        if (!res.ok) {
+          const errBody = await res.text();
+          return {
+            sent: false,
+            error: `Brevo HTTP ${res.status}: ${errBody.slice(0, 200)}`,
+          };
+        }
+        return { sent: true };
+      } catch (error) {
+        return {
+          sent: false,
+          error: error instanceof Error ? error.message : "Failed to send Brevo email",
+        };
+      }
+    }
+
+    const apiKey = env.RESEND_API_KEY!.trim();
+    const from = env.RESEND_FROM_EMAIL!.trim();
 
     try {
       const res = await fetch("https://api.resend.com/emails", {
@@ -37,7 +122,7 @@ export const sendTransactionalEmail = internalAction({
         },
         body: JSON.stringify({
           from,
-          to: [args.to.replace(/[\r\n]+/g, "").trim()],
+          to: [cleanTo],
           subject: safeSubject,
           html: args.html,
           ...(args.text ? { text: args.text } : {}),

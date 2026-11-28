@@ -184,7 +184,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
           error:
             error instanceof Error
               ? error.message
-              : "Gagal menghubungi server autentikasi.",
+              : "Failed to reach authentication service.",
         };
       }
     },
@@ -211,7 +211,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
           error:
             error instanceof Error
               ? error.message
-              : "Gagal memverifikasi kode OTP.",
+              : "Failed to verify OTP code.",
         };
       }
     },
@@ -238,7 +238,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
         return {
           ok: false as const,
           code: "UNAUTHORIZED",
-          error: "Sesi login tidak ditemukan.",
+          error: "Login session not found.",
         };
       }
       return await updateOnboardingMutation({
@@ -257,14 +257,30 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
         return {
           ok: false,
           code: "UNAUTHORIZED",
-          error: "Silakan login terlebih dahulu untuk mengunggah file.",
+          error: "Please sign in first to upload files.",
         };
       }
-      if (file.size > 5 * 1024 * 1024) {
+      if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
         return {
           ok: false,
           code: "FILE_TOO_LARGE",
-          error: "Ukuran berkas maksimal 5 MB.",
+          error: "File size must be between 1 byte and 5 MB.",
+        };
+      }
+      const allowedTypes = new Set([
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/webp",
+        "image/svg+xml",
+        "application/pdf",
+      ]);
+      const normalizedType = file.type.split(";")[0]!.trim().toLowerCase();
+      if (!allowedTypes.has(normalizedType)) {
+        return {
+          ok: false,
+          code: "INVALID_FILE_TYPE",
+          error: "Unsupported file format. Upload JPG, PNG, WebP, or PDF.",
         };
       }
       const urlRes = await generateUploadUrlMutation({ sessionToken });
@@ -274,14 +290,14 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
       try {
         const uploadRes = await fetch(urlRes.data.uploadUrl, {
           method: "POST",
-          headers: { "Content-Type": file.type || "application/octet-stream" },
+          headers: { "Content-Type": normalizedType },
           body: file,
         });
         if (!uploadRes.ok) {
           return {
             ok: false,
             code: "UPLOAD_FAILED",
-            error: "Gagal mengunggah berkas ke penyimpanan.",
+            error: "Failed to upload file to storage.",
           };
         }
         const json = (await uploadRes.json()) as { storageId?: Id<"_storage"> };
@@ -289,7 +305,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
           return {
             ok: false,
             code: "UPLOAD_FAILED",
-            error: "Server penyimpanan tidak mengembalikan ID berkas.",
+            error: "Storage server did not return a file ID.",
           };
         }
         return {
@@ -300,7 +316,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
         return {
           ok: false,
           code: "UPLOAD_FAILED",
-          error: "Koneksi gagal saat mengunggah berkas.",
+          error: "Network error while uploading file.",
         };
       }
     },

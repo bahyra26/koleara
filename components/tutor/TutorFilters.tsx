@@ -36,7 +36,7 @@ const LOCATIONS: ReadonlyArray<{
   value: TutorLocationFilter | "";
   label: string;
 }> = [
-  { value: "", label: "All Location" },
+  { value: "", label: "All Locations" },
   { value: "online", label: "Online" },
   { value: "offline", label: "Offline (ITS Sukolilo)" },
 ];
@@ -137,7 +137,7 @@ export function TutorFilters({
             })
           }
         >
-          <option value="">All Course</option>
+          <option value="">All Courses</option>
           {courses.map((course) => (
             <option key={course.id} value={course.id}>
               {formatCourseOptionLabel(course)}

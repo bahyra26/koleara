@@ -107,7 +107,7 @@ export function OfferForm({
     });
 
     if (!result.ok) {
-      setSubmitError(result.error ?? "Gagal membuat tawaran sesi.");
+      setSubmitError(result.error ?? "Failed to create session offer.");
       return;
     }
 
@@ -117,22 +117,22 @@ export function OfferForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="space-y-3 border-t border-neutral-200 bg-neutral-50 p-4"
+      className="space-y-4 border-t border-[#CBD6DE] bg-[#F5F9FC] p-4 sm:p-5"
       noValidate
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-neutral-900">
-          Buat Tawaran Sesi 60 Menit (Peran Tutor)
+        <h3 className="text-sm font-semibold text-[#263238]">
+          Send 60-Minute Session Offer
         </h3>
         <Button size="sm" variant="ghost" onClick={onCancel}>
-          Tutup
+          Close
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3.5 sm:grid-cols-2">
         <Select
           id="offer-course"
-          label="Mata Kuliah"
+          label="Course"
           value={courseId}
           onChange={(e) => handleCourseChange(e.target.value)}
           error={errors.courseId}
@@ -146,7 +146,7 @@ export function OfferForm({
 
         <Select
           id="offer-topic"
-          label="Topik Bahasan"
+          label="Topic"
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
           error={errors.topic}
@@ -158,67 +158,68 @@ export function OfferForm({
           ))}
         </Select>
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Input
             id="offer-schedule"
-            label="Tanggal &amp; Jam Mulai (WIB)"
+            label="Start Date &amp; Time (WIB)"
             type="datetime-local"
             value={scheduleLocal}
             onChange={(e) => setScheduleLocal(e.target.value)}
             error={errors.startAt}
             required
           />
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setScheduleLocal(getFutureWibPreset(1, 19))}
-              className="rounded border border-neutral-300 bg-white px-2 py-0.5 text-[11px] text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+              className="inline-flex min-h-11 items-center rounded-xl border border-[#7A8E9B] bg-white px-3 text-xs font-medium text-[#263238] hover:bg-[#EAF2F7]"
             >
-              Besok 19:00 WIB
+              Tomorrow 19:00 WIB
             </button>
             <button
               type="button"
               onClick={() => setScheduleLocal(getFutureWibPreset(2, 18))}
-              className="rounded border border-neutral-300 bg-white px-2 py-0.5 text-[11px] text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+              className="inline-flex min-h-11 items-center rounded-xl border border-[#7A8E9B] bg-white px-3 text-xs font-medium text-[#263238] hover:bg-[#EAF2F7]"
             >
-              +2 Hari 18:00 WIB
+              In 2 Days 18:00 WIB
             </button>
           </div>
         </div>
 
         <Input
           id="offer-price"
-          label="Tarif Sesi 60 Menit (IDR)"
+          label="60-Minute Session Rate (IDR)"
           type="text"
           inputMode="numeric"
           value={priceRaw}
           onChange={(e) => setPriceRaw(e.target.value)}
-          helperText="Durasi tetap 60 menit. Masukkan angka bulat IDR."
+          helperText="Fixed 60-minute duration. Enter whole IDR amount."
           error={errors.price}
+          className="tabular-nums"
           required
         />
 
         <Select
           id="offer-mode"
-          label="Mode Pertemuan (Opsional)"
+          label="Meeting Mode"
           value={meetingMode}
           onChange={(e) => setMeetingMode(e.target.value as MeetingMode)}
         >
-          <option value="online">Online (Meet/Zoom)</option>
-          <option value="offline_its">Tatap Muka (Kampus ITS)</option>
+          <option value="online">Online (Google Meet / Zoom)</option>
+          <option value="offline_its">In-Person (ITS Campus)</option>
         </Select>
 
-        <div className="flex flex-col justify-center rounded-md border border-neutral-200 bg-white px-3 py-2 text-xs text-neutral-600">
-          <span className="font-medium text-neutral-900">Durasi Sesi</span>
-          <span>60 menit (standar MVP)</span>
+        <div className="flex flex-col justify-center rounded-xl border border-[#CBD6DE] bg-white px-3.5 py-2.5 text-xs text-[#4A5960]">
+          <span className="font-semibold text-[#263238]">Session Duration</span>
+          <span>60 minutes (standard KOLEARA slot)</span>
         </div>
       </div>
 
       <Textarea
         id="offer-brief"
-        label="Catatan Singkat (Opsional)"
+        label="Session Notes (Optional)"
         rows={2}
-        placeholder="Misal: Fokus bahas soal latihan Integral Tentu & substitusi."
+        placeholder="e.g. Focus on definite integral practice problems and u-substitution."
         value={brief}
         onChange={(e) => setBrief(e.target.value)}
       />
@@ -229,12 +230,12 @@ export function OfferForm({
         </Notice>
       ) : null}
 
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2.5">
         <Button size="sm" variant="outline" onClick={onCancel}>
-          Batal
+          Cancel
         </Button>
         <Button size="sm" type="submit">
-          Kirim Tawaran ke Chat
+          Send Session Offer
         </Button>
       </div>
     </form>

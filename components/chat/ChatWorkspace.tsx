@@ -84,7 +84,7 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
   if (!hydrated) {
     return (
       <Card>
-        <p className="text-sm text-[#5B686D]">Memuat ruang chat...</p>
+        <p className="text-sm text-[#4A5960]">Loading chat workspace...</p>
       </Card>
     );
   }
@@ -96,17 +96,17 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
     return (
       <Card className="mx-auto max-w-md space-y-3">
         <h1 className="text-lg font-semibold text-[#263238]">
-          Login ITS Diperlukan
+          ITS Sign-In Required
         </h1>
-        <p className="text-sm text-[#5B686D]">
-          Masuk dengan akun ITS Anda untuk membuka daftar percakapan dan
-          mengirim pesan.
+        <p className="text-sm text-[#4A5960]">
+          Sign in with your ITS student account to view your conversations and
+          message tutors.
         </p>
         <Link
           href={`/login?next=${encodeURIComponent(nextPath)}`}
           className={buttonClasses()}
         >
-          Ke Halaman Login
+          Sign In with ITS Email
         </Link>
       </Card>
     );
@@ -124,11 +124,11 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
     if (!activeConversationId) {
       return (
         <EmptyState
-          title="Pilih Percakapan"
-          description="Pilih salah satu percakapan di sebelah kiri, atau cari tutor terlebih dahulu lalu klik Chat First untuk memulai obrolan."
+          title="Select a Conversation"
+          description="Pick an active thread on the left, or browse verified ITS tutors and start a chat before booking."
           action={
             <Link href="/cari" className={buttonClasses()}>
-              Cari Tutor
+              Find a Tutor
             </Link>
           }
         />
@@ -138,7 +138,7 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
     if (!detail.hydrated) {
       return (
         <Card>
-          <p className="text-sm text-[#5B686D]">Memuat pesan percakapan...</p>
+          <p className="text-sm text-[#4A5960]">Loading messages...</p>
         </Card>
       );
     }
@@ -146,11 +146,11 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
     if (!detail.conversation || !detail.learner || !detail.tutor) {
       return (
         <EmptyState
-          title="Percakapan Tidak Ditemukan"
-          description="Percakapan tidak ditemukan atau Anda bukan peserta percakapan ini."
+          title="Conversation Not Found"
+          description="This chat thread does not exist or your account is not a participant."
           action={
             <Link href="/chat" className={buttonClasses()}>
-              Kembali ke Daftar Chat
+              Back to Conversations
             </Link>
           }
         />
@@ -164,8 +164,8 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
 
     return (
       <section
-        aria-label="Ruang percakapan"
-        className="flex flex-col rounded-2xl border border-[#CBD6DE] bg-white"
+        aria-label="Conversation thread"
+        className="flex flex-col overflow-hidden rounded-2xl border border-[#CBD6DE] bg-white"
       >
         <ChatHeader
           learner={detail.learner}
@@ -176,12 +176,12 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="max-h-[56vh] min-h-[280px] flex-1 space-y-3 overflow-y-auto p-4"
+          className="max-h-[58vh] min-h-[300px] flex-1 space-y-3 overflow-y-auto bg-[#FAFCFE] p-4 sm:p-5"
         >
           {detail.messages.length === 0 ? (
-            <div className="py-12 text-center text-sm text-[#5B686D]">
-              Belum ada pesan. Mulailah diskusi topik belajar dan jadwal yang
-              diinginkan.
+            <div className="py-12 text-center text-sm text-[#4A5960]">
+              No messages yet. Share the course topic you want to study and your
+              preferred WIB time slot.
             </div>
           ) : (
             detail.messages.map((message) => {
@@ -207,7 +207,7 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
                   key={message.id}
                   message={message}
                   senderName={
-                    senderNameById.get(message.senderId) ?? "Pengguna"
+                    senderNameById.get(message.senderId) ?? "Participant"
                   }
                   isMine={message.senderId === user.id}
                 />
@@ -226,17 +226,17 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
               onCancel={() => setOfferFormConvId(null)}
             />
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 bg-[#F5F9FC] px-4 py-2">
-              <p className="text-xs text-[#5B686D]">
-                Siap menyepakati jadwal? Kirim kartu tawaran sesi 60 menit ke
-                mahasiswa.
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E3EAEE] bg-[#F5F9FC] px-4 py-2.5">
+              <p className="text-xs text-[#4A5960]">
+                Agreed on a topic and schedule? Send a 60-minute session offer
+                card to the student.
               </p>
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={() => setOfferFormConvId(detail.conversation!.id)}
               >
-                + Buat Tawaran Sesi
+                Create Session Offer
               </Button>
             </div>
           )
@@ -245,8 +245,8 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
         <MessageInput
           placeholder={
             detail.isTutor
-              ? `Balas pesan sebagai Tutor (${detail.tutor.name})...`
-              : `Tulis pesan untuk ${detail.tutor.name}...`
+              ? `Reply as Tutor (${detail.tutor.name})...`
+              : `Write a message to ${detail.tutor.name}...`
           }
           onSend={(content) => detail.sendMessage(content)}
         />
@@ -255,7 +255,7 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
   };
 
   return (
-    <div className="grid gap-4 md:grid-cols-12">
+    <div className="grid gap-5 md:grid-cols-12">
       <div
         className={`${
           activeConversationId ? "hidden md:block" : "block"

@@ -6,15 +6,15 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Input, Textarea } from "@/components/ui/Input";
+import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
 import { useAuth } from "@/features/auth/useAuth";
 import type { PaymentMode, VerificationBadge } from "@/lib/contracts";
 import { formatIdr, formatWibDateTime } from "@/lib/formatters";
 
-type AdminTab = "tutors" | "payments" | "qris" | "payouts";
+type AdminTab = "tutors" | "payments" | "disputes" | "qris" | "payouts";
 
 export default function AdminConsolePage() {
   const { user, sessionToken, hydrated, isAdmin, uploadFile } = useAuth();
@@ -25,6 +25,7 @@ export default function AdminConsolePage() {
 
   const pendingApps = useQuery(api.admin.listPendingApplications, authArgs);
   const pendingPayments = useQuery(api.admin.listPendingPayments, authArgs);
+  const disputedBookings = useQuery(api.admin.listDisputedBookings, authArgs);
   const readyPayouts = useQuery(api.admin.listReadyPayouts, authArgs);
   const payoutHistory = useQuery(api.admin.listPayouts, authArgs);
   const pilotMetrics = useQuery(api.metrics.getPilotMetrics, authArgs);
@@ -33,6 +34,7 @@ export default function AdminConsolePage() {
   const approveTutor = useMutation(api.admin.approveTutorApplication);
   const rejectTutor = useMutation(api.admin.rejectTutorApplication);
   const verifyPayment = useMutation(api.payments.simulateVerification);
+  const resolveDispute = useMutation(api.admin.resolveDispute);
   const updatePaymentConfig = useMutation(api.payments.updatePaymentConfig);
   const createPayoutBatch = useMutation(api.admin.createPayoutBatch);
 
@@ -45,8 +47,10 @@ export default function AdminConsolePage() {
   const [paymentRejectDrafts, setPaymentRejectDrafts] = useState<
     Record<string, string>
   >({});
+  const [disputeNoteDrafts, setDisputeNoteDrafts] = useState<
+    Record<string, string>
+  >({});
 
-  // Static QRIS config state (overrides over live Convex paymentConfig)
   const [qrisModeOverride, setQrisMode] = useState<PaymentMode | null>(null);
   const [merchantNameOverride, setMerchantName] = useState<string | null>(null);
   const [accountInfoOverride, setAccountInfo] = useState<string | null>(null);
@@ -57,7 +61,6 @@ export default function AdminConsolePage() {
     null
   );
 
-  // Payout proof upload per tutor
   const [payoutProofs, setPayoutProofs] = useState<
     Record<string, { storageId: Id<"_storage">; fileName: string }>
   >({});
@@ -79,28 +82,27 @@ export default function AdminConsolePage() {
 
   if (!hydrated) {
     return (
-      <div className="py-12 text-center text-sm text-[#5B686D]">
-        Memuat Konsol Admin KOLEARA...
-      </div>
+      <Card>
+        <p className="text-sm text-[#4A5960]">
+          Loading KOLEARA Operations Console...
+        </p>
+      </Card>
     );
   }
 
   if (!user || !sessionToken) {
     return (
       <div className="mx-auto max-w-lg py-10">
-        <Card className="space-y-4 rounded-[26px] border-[#CBD6DE] p-6 text-center">
+        <Card className="space-y-4 text-center">
           <h1 className="text-xl font-semibold text-[#263238]">
-            Login Admin Diperlukan
+            Admin Sign-In Required
           </h1>
-          <p className="text-sm text-[#5B686D]">
-            Silakan login menggunakan akun admin KOLEARA untuk mengakses panel
-            verifikasi dan pencairan honor.
+          <p className="text-sm text-[#4A5960]">
+            Sign in with a KOLEARA administrator account to review payments,
+            verify tutors, and process escrow payouts.
           </p>
-          <Link
-            href="/login"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#285B7B] px-6 text-sm font-semibold text-white"
-          >
-            Ke Halaman Login
+          <Link href="/login" className={buttonClasses()}>
+            Go to Sign In
           </Link>
         </Card>
       </div>
@@ -110,19 +112,15 @@ export default function AdminConsolePage() {
   if (!isAdmin) {
     return (
       <div className="mx-auto max-w-lg py-10">
-        <Card className="space-y-4 rounded-[26px] border-[#E7C6C6] bg-[#FFF9F9] p-6 text-center">
-          <Badge variant="outline">Akses Terbatas</Badge>
+        <Card className="space-y-4 border-[#D48A8A] bg-[#FDF3F3] text-center">
           <h1 className="text-xl font-semibold text-[#263238]">
-            Halaman Khusus Tim Admin KOLEARA
+            Administrator Access Only
           </h1>
-          <p className="text-sm text-[#5B686D]">
-            Akun Anda ({user.email}) tidak memiliki hak akses administrator.
+          <p className="text-sm text-[#4A5960]">
+            Your account ({user.email}) does not have administrator privileges.
           </p>
-          <Link
-            href="/cari"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#3979A5] px-5 text-sm font-semibold text-white"
-          >
-            Kembali ke Cari Tutor
+          <Link href="/cari" className={buttonClasses()}>
+            Back to Find Tutor
           </Link>
         </Card>
       </div>
@@ -143,7 +141,7 @@ export default function AdminConsolePage() {
       res.ok
         ? {
             tone: "neutral",
-            text: `Tutor ${res.data.name} disetujui (${badge}) dan berkas bukti telah dihapus otomatis dari Storage.`,
+            text: `Approved tutor ${res.data.name} (${badge}). Uploaded credential file was automatically removed from storage.`,
           }
         : { tone: "emphasis", text: res.error }
     );
@@ -162,9 +160,9 @@ export default function AdminConsolePage() {
       res.rejected
         ? {
             tone: "neutral",
-            text: "Pengajuan tutor ditolak dan berkas bukti telah dihapus otomatis dari Storage.",
+            text: "Application declined and credential file deleted from storage.",
           }
-        : { tone: "emphasis", text: "Gagal menolak pengajuan tutor." }
+        : { tone: "emphasis", text: "Failed to decline tutor application." }
     );
   };
 
@@ -190,8 +188,8 @@ export default function AdminConsolePage() {
             tone: "neutral",
             text:
               decision === "approve"
-                ? `Pembayaran booking ${bookingId} diverifikasi LUNAS. Kontak & link meeting kini terbuka.`
-                : `Bukti pembayaran booking ${bookingId} ditolak. Learner dapat mengunggah ulang bukti.`,
+                ? `Payment for ${bookingId} verified as PAID. Meeting link and WhatsApp contacts are now unlocked.`
+                : `Transfer receipt for ${bookingId} rejected. The student can upload a new receipt.`,
           }
         : { tone: "emphasis", text: res.error }
     );
@@ -212,7 +210,7 @@ export default function AdminConsolePage() {
     setUploadedQrisPreview(URL.createObjectURL(file));
     setFeedback({
       tone: "neutral",
-      text: `Foto QRIS "${uploaded.data.fileName}" siap disimpan. Klik "Simpan Konfigurasi QRIS" untuk mengaktifkan di seluruh transaksi.`,
+      text: `QRIS image "${uploaded.data.fileName}" uploaded. Click "Save QRIS Configuration" to publish across all checkouts.`,
     });
   };
 
@@ -239,7 +237,7 @@ export default function AdminConsolePage() {
     setUploadedQrisPreview(null);
     setFeedback({
       tone: "neutral",
-      text: "Konfigurasi QRIS Statis berhasil diperbarui dan langsung aktif di semua halaman checkout.",
+      text: "QRIS configuration saved and live across all checkout pages.",
     });
   };
 
@@ -278,7 +276,33 @@ export default function AdminConsolePage() {
       res.ok
         ? {
             tone: "neutral",
-            text: `Pencairan batch ${formatIdr(res.data.amount)} untuk ${bookingIds.length} sesi berhasil dicatat!`,
+            text: `Recorded payout batch of ${formatIdr(res.data.amount)} for ${bookingIds.length} completed session(s).`,
+          }
+        : { tone: "emphasis", text: res.error }
+    );
+  };
+
+  const handleResolveDispute = async (
+    bookingId: string,
+    resolution: "refund_learner" | "release_tutor"
+  ) => {
+    setBusyKey(`dispute-${resolution}-${bookingId}`);
+    setFeedback(null);
+    const res = await resolveDispute({
+      bookingId,
+      resolution,
+      resolutionNote: disputeNoteDrafts[bookingId]?.trim() || undefined,
+      sessionToken,
+    });
+    setBusyKey(null);
+    setFeedback(
+      res.ok
+        ? {
+            tone: "neutral",
+            text:
+              resolution === "refund_learner"
+                ? `Dispute for ${bookingId} resolved with a full student refund.`
+                : `Dispute for ${bookingId} resolved; funds released to tutor payout queue.`,
           }
         : { tone: "emphasis", text: res.error }
     );
@@ -289,43 +313,39 @@ export default function AdminConsolePage() {
 
   return (
     <section className="space-y-6 pb-12 pt-2">
-      {/* Admin Header */}
-      <div className="rounded-[28px] border border-[#CBD6DE] bg-[#215273] p-6 text-white sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#B6D4E7]">
-              KOLEARA Operations Console
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">
-              Konsol Admin &amp; Verifikasi
-            </h1>
-            <p className="mt-1 text-sm text-white/80">
-              Verifikasi bukti QRIS statis, kurasi pengajuan tutor ITS, kelola
-              foto QRIS tim, dan cairkan honor tutor.
-            </p>
-          </div>
+      <div className="rounded-2xl border border-[#1E4761] bg-[#215273] p-6 text-white sm:p-8">
+        <div>
+          <h1 className="text-2xl font-semibold sm:text-3xl">
+            Admin Operations Console
+          </h1>
+          <p className="mt-1 text-sm text-[#DCEAF3]">
+            Verify QRIS escrow receipts, curate ITS tutor applications, update
+            merchant QRIS settings, and disburse tutor payouts.
+          </p>
         </div>
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl bg-white/10 p-4">
-            <p className="text-xs text-white/75">Bukti QRIS Menunggu</p>
-            <p className="mt-1 text-2xl font-bold">
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Pending QRIS Receipts</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums">
               {pendingPayments?.length ?? 0}
             </p>
           </div>
-          <div className="rounded-2xl bg-white/10 p-4">
-            <p className="text-xs text-white/75">Pengajuan Tutor</p>
-            <p className="mt-1 text-2xl font-bold">{pendingApps?.length ?? 0}</p>
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Tutor Applications</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums">
+              {pendingApps?.length ?? 0}
+            </p>
           </div>
-          <div className="rounded-2xl bg-white/10 p-4">
-            <p className="text-xs text-white/75">Antrean Payout Tutor</p>
-            <p className="mt-1 text-2xl font-bold">
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Tutors Ready for Payout</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums">
               {readyPayouts?.length ?? 0}
             </p>
           </div>
-          <div className="rounded-2xl bg-white/10 p-4">
-            <p className="text-xs text-white/75">Total Revenue Terverifikasi</p>
-            <p className="mt-1 text-xl font-bold text-[#A7F3D0]">
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Verified Escrow Volume</p>
+            <p className="mt-1 text-xl font-bold text-[#A7F3D0] tabular-nums">
               {formatIdr(pilotMetrics?.totalRevenueIdr ?? 0)}
             </p>
           </div>
@@ -338,22 +358,29 @@ export default function AdminConsolePage() {
         </Notice>
       ) : null}
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2" role="tablist">
+      <div
+        className="flex flex-wrap gap-2"
+        role="tablist"
+        aria-label="Admin console tabs"
+      >
         {(
           [
             {
               id: "payments",
-              label: `Verifikasi QRIS (${pendingPayments?.length ?? 0})`,
+              label: `QRIS Verification (${pendingPayments?.length ?? 0})`,
             },
             {
               id: "tutors",
-              label: `Verifikasi Tutor (${pendingApps?.length ?? 0})`,
+              label: `Tutor Verification (${pendingApps?.length ?? 0})`,
             },
-            { id: "qris", label: "Pengaturan QRIS Statis" },
+            {
+              id: "disputes",
+              label: `Escrow Disputes (${disputedBookings?.length ?? 0})`,
+            },
+            { id: "qris", label: "Static QRIS Settings" },
             {
               id: "payouts",
-              label: `Payout & Metrik Pilot (${readyPayouts?.length ?? 0})`,
+              label: `Payouts & Pilot Metrics (${readyPayouts?.length ?? 0})`,
             },
           ] as const
         ).map((tab) => (
@@ -363,10 +390,10 @@ export default function AdminConsolePage() {
             role="tab"
             aria-selected={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex min-h-11 cursor-pointer items-center rounded-xl border px-4 text-sm font-semibold transition-colors ${
+            className={`inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold transition-colors tabular-nums ${
               activeTab === tab.id
                 ? "border-[#285B7B] bg-[#285B7B] text-white"
-                : "border-[#CBD6DE] bg-white text-[#5B686D] hover:bg-[#F3F7FA]"
+                : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
             }`}
           >
             {tab.label}
@@ -374,80 +401,80 @@ export default function AdminConsolePage() {
         ))}
       </div>
 
-      {/* TAB 1: Pending QRIS Payments */}
       {activeTab === "payments" ? (
         !pendingPayments || pendingPayments.length === 0 ? (
-          <Card className="rounded-[24px] border-[#CBD6DE] py-12 text-center">
-            <p className="font-semibold text-[#263238]">
-              Tidak ada bukti pembayaran yang menunggu verifikasi
-            </p>
-            <p className="mt-1 text-sm text-[#5B686D]">
-              Setiap bukti transfer QRIS statis yang diunggah mahasiswa akan
-              muncul otomatis di sini.
+          <Card className="py-12 text-center">
+            <h2 className="text-base font-semibold text-[#263238]">
+              No pending transfer receipts in queue
+            </h2>
+            <p className="mt-1 text-sm text-[#4A5960]">
+              Receipts uploaded by students on checkout pages appear here in
+              real time.
             </p>
           </Card>
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {pendingPayments.map((pay) => (
-              <Card
-                key={pay.id}
-                className="space-y-4 rounded-[24px] border-[#CBD6DE] p-5"
-              >
+              <Card key={pay.id} className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <Badge variant="outline">Menunggu Verifikasi</Badge>
-                    <h2 className="mt-1.5 text-lg font-bold text-[#263238]">
-                      {formatIdr(pay.amount)}
-                    </h2>
-                    <p className="font-mono text-xs text-[#5B686D]">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-lg font-bold text-[#263238] tabular-nums">
+                        {formatIdr(pay.amount)}
+                      </h2>
+                      <Badge variant="outline">Pending Review</Badge>
+                    </div>
+                    <p className="mt-1 font-mono text-xs text-[#4A5960]">
                       Booking: {pay.bookingId}
                     </p>
                     {pay.submittedAt ? (
-                      <p className="text-xs text-[#5B686D]">
-                        Diunggah: {formatWibDateTime(pay.submittedAt)}
+                      <p className="text-xs text-[#4A5960]">
+                        Submitted: {formatWibDateTime(pay.submittedAt)}
                       </p>
                     ) : null}
                   </div>
                   <Link
                     href={`/pembayaran/${pay.bookingId}`}
-                    className="text-xs font-semibold text-[#3979A5] hover:underline"
+                    className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
                   >
-                    Buka Checkout ↗
+                    Open Checkout
                   </Link>
                 </div>
 
                 {pay.proofUrl ? (
-                  <div className="overflow-hidden rounded-xl border border-[#CBD6DE] bg-[#F8FAFB] p-2">
+                  <div className="overflow-hidden rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={pay.proofUrl}
-                      alt={`Bukti pembayaran ${pay.bookingId}`}
+                      alt={`Transfer receipt for ${pay.bookingId}`}
+                      width={480}
+                      height={320}
                       className="max-h-64 w-full rounded-lg object-contain"
                     />
                     <div className="mt-2 flex items-center justify-between px-1 text-xs">
-                      <span className="truncate text-[#5B686D]">
-                        {pay.proofName ?? "bukti-qris"}
+                      <span className="truncate text-[#4A5960]">
+                        {pay.proofName ?? "qris-receipt"}
                       </span>
                       <a
                         href={pay.proofUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="font-semibold text-[#3979A5] hover:underline"
+                        className="inline-flex min-h-11 items-center font-semibold text-[#285B7B] underline underline-offset-4"
                       >
-                        Buka Ukuran Penuh ↗
+                        View Full Image
                       </a>
                     </div>
                   </div>
                 ) : (
                   <Notice tone="neutral" className="text-xs">
-                    Nama berkas: {pay.proofName ?? "Tidak ada lampiran gambar"}
+                    File name: {pay.proofName ?? "No image attachment"}
                   </Notice>
                 )}
 
                 <Input
                   id={`pay-rej-${pay.bookingId}`}
-                  label="Alasan Penolakan (isi jika menolak)"
-                  placeholder="Contoh: Nominal transfer tidak sesuai atau gambar buram"
+                  label="Rejection Reason (Required only if rejecting)"
+                  placeholder="e.g. Transfer amount mismatch or unreadable image"
                   value={paymentRejectDrafts[pay.bookingId] ?? ""}
                   onChange={(e) =>
                     setPaymentRejectDrafts((prev) => ({
@@ -457,15 +484,15 @@ export default function AdminConsolePage() {
                   }
                 />
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2.5">
                   <Button
                     onClick={() => handleVerifyPayment(pay.bookingId, "approve")}
                     disabled={busyKey !== null}
                     className="bg-[#166534] border-[#166534] hover:bg-[#14532D]"
                   >
                     {busyKey === `pay-approve-${pay.bookingId}`
-                      ? "Memverifikasi..."
-                      : "Setujui Lunas"}
+                      ? "Approving..."
+                      : "Approve & Mark Paid"}
                   </Button>
                   <Button
                     variant="outline"
@@ -473,8 +500,8 @@ export default function AdminConsolePage() {
                     disabled={busyKey !== null}
                   >
                     {busyKey === `pay-reject-${pay.bookingId}`
-                      ? "Menolak..."
-                      : "Tolak Bukti"}
+                      ? "Rejecting..."
+                      : "Reject Receipt"}
                   </Button>
                 </div>
               </Card>
@@ -483,117 +510,115 @@ export default function AdminConsolePage() {
         )
       ) : null}
 
-      {/* TAB 2: Pending Tutor Applications */}
       {activeTab === "tutors" ? (
         !pendingApps || pendingApps.length === 0 ? (
-          <Card className="rounded-[24px] border-[#CBD6DE] py-12 text-center">
-            <p className="font-semibold text-[#263238]">
-              Tidak ada pengajuan tutor yang menunggu kurasi
+          <Card className="py-12 text-center">
+            <h2 className="text-base font-semibold text-[#263238]">
+              No pending tutor applications
+            </h2>
+            <p className="mt-1 text-sm text-[#4A5960]">
+              New tutor applications submitted via /jadi-tutor appear here for
+              academic credential review.
             </p>
           </Card>
         ) : (
           <div className="space-y-4">
             {pendingApps.map((app) => (
-              <Card
-                key={app.id}
-                className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6"
-              >
+              <Card key={app.id} className="space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <Badge variant="outline">Menunggu Verifikasi</Badge>
-                    <h2 className="mt-1.5 text-lg font-semibold text-[#263238]">
-                      {app.name}
-                    </h2>
-                    <p className="text-sm text-[#5B686D]">
-                      {app.department ?? "ITS"} • Angkatan {app.cohort ?? "-"}{" "}
-                      • Tarif <strong>{formatIdr(app.hourlyRate)}/sesi</strong>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-semibold text-[#263238]">
+                        {app.name}
+                      </h2>
+                      <Badge variant="outline">Pending Verification</Badge>
+                    </div>
+                    <p className="mt-1 text-sm text-[#4A5960] tabular-nums">
+                      {app.department ?? "ITS"} · Cohort {app.cohort ?? "-"} ·
+                      Rate <strong>{formatIdr(app.hourlyRate)}/session</strong>
                     </p>
                   </div>
-                  <p className="text-xs text-[#5B686D]">
-                    Diajukan: {formatWibDateTime(app.createdAt)}
+                  <p className="text-xs text-[#4A5960]">
+                    Submitted: {formatWibDateTime(app.createdAt)}
                   </p>
                 </div>
 
-                <p className="rounded-xl bg-[#F8FAFB] p-3.5 text-sm text-[#263238]">
+                <p className="rounded-xl bg-[#F8FAFC] p-3.5 text-sm text-[#263238]">
                   {app.bio}
                 </p>
 
-                <div className="grid gap-3 text-xs text-[#5B686D] sm:grid-cols-3">
+                <div className="grid gap-3 text-xs text-[#4A5960] sm:grid-cols-3">
                   <div>
-                    <p className="font-semibold text-[#263238]">Mata Kuliah</p>
+                    <p className="font-semibold text-[#263238]">Courses</p>
                     <p>{app.courseIds.join(", ")}</p>
                   </div>
                   <div>
-                    <p className="font-semibold text-[#263238]">Topik</p>
+                    <p className="font-semibold text-[#263238]">Topics</p>
                     <p>{app.topics.join(", ")}</p>
                   </div>
                   <div>
                     <p className="font-semibold text-[#263238]">
-                      Mode &amp; Bahasa
+                      Mode &amp; Languages
                     </p>
                     <p>
-                      {app.teachingMode ?? "hybrid"} •{" "}
+                      {app.teachingMode ?? "hybrid"} ·{" "}
                       {(app.languages ?? ["id"]).join("/").toUpperCase()}
                     </p>
                   </div>
                 </div>
 
                 {app.payoutBankOrWallet ? (
-                  <p className="text-xs text-[#5B686D]">
-                    Rekening Payout:{" "}
+                  <p className="text-xs text-[#4A5960]">
+                    Payout Account:{" "}
                     <strong>
-                      {app.payoutBankOrWallet} — {app.payoutAccountNumber} (a.n.{" "}
+                      {app.payoutBankOrWallet} · {app.payoutAccountNumber} (
                       {app.payoutAccountName})
                     </strong>
                   </p>
                 ) : null}
 
                 {app.proofUrl ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CBD6DE] bg-[#EAF2F7] px-4 py-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#8EB4CE] bg-[#EAF2F7] px-4 py-2.5 text-xs">
                     <span className="font-medium text-[#285B7B]">
-                      Bukti Kompetensi: {app.proofFileName ?? "lampiran-bukti"}
+                      Credential File: {app.proofFileName ?? "credential-proof"}
                     </span>
                     <a
                       href={app.proofUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="font-semibold text-[#285B7B] underline"
+                      className="inline-flex min-h-11 items-center font-semibold text-[#285B7B] underline underline-offset-4"
                     >
-                      Buka Bukti Transkrip / Asdos ↗
+                      Inspect Transcript / TA Proof
                     </a>
                   </div>
                 ) : (
                   <Notice tone="neutral" className="text-xs">
-                    Belum melampirkan berkas bukti di Storage.
+                    No credential file attached in storage.
                   </Notice>
                 )}
 
-                <div className="grid gap-3 border-t border-neutral-200 pt-4 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-[#263238]">
-                      Lencana Verifikasi (jika disetujui)
-                    </label>
-                    <select
-                      value={badgeDrafts[app.id] ?? "grade"}
-                      onChange={(e) =>
-                        setBadgeDrafts((prev) => ({
-                          ...prev,
-                          [app.id]:
-                            e.target.value === "asdos" ? "asdos" : "grade",
-                        }))
-                      }
-                      className="min-h-10 w-full rounded-lg border border-[#CBD6DE] bg-white px-3 text-sm text-[#263238]"
-                    >
-                      <option value="grade">Verified Grade (Nilai A/AB)</option>
-                      <option value="asdos">
-                        Verified Asdos (Asisten Dosen/Lab)
-                      </option>
-                    </select>
-                  </div>
+                <div className="grid gap-3 border-t border-[#E3EAEE] pt-4 sm:grid-cols-2">
+                  <Select
+                    id={`app-badge-${app.id}`}
+                    label="Verification Badge (On approval)"
+                    value={badgeDrafts[app.id] ?? "grade"}
+                    onChange={(e) =>
+                      setBadgeDrafts((prev) => ({
+                        ...prev,
+                        [app.id]:
+                          e.target.value === "asdos" ? "asdos" : "grade",
+                      }))
+                    }
+                  >
+                    <option value="grade">Verified Grade (AB / A)</option>
+                    <option value="asdos">
+                      Verified TA (Teaching / Lab Assistant)
+                    </option>
+                  </Select>
                   <Input
                     id={`app-rej-${app.id}`}
-                    label="Alasan Penolakan (jika ditolak)"
-                    placeholder="Contoh: Transkrip nilai mata kuliah belum terlihat jelas"
+                    label="Decline Note (Optional)"
+                    placeholder="e.g. Course grade not clearly visible on screenshot"
                     value={rejectReasonDrafts[app.id] ?? ""}
                     onChange={(e) =>
                       setRejectReasonDrafts((prev) => ({
@@ -604,16 +629,15 @@ export default function AdminConsolePage() {
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap gap-2.5">
                     <Button
                       onClick={() => handleApproveTutor(app.id)}
                       disabled={busyKey !== null}
-                      className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
                     >
                       {busyKey === `approve-tutor-${app.id}`
-                        ? "Menyetujui..."
-                        : "Setujui & Publikasikan Tutor"}
+                        ? "Approving..."
+                        : "Approve & Publish Tutor"}
                     </Button>
                     <Button
                       variant="outline"
@@ -621,13 +645,13 @@ export default function AdminConsolePage() {
                       disabled={busyKey !== null}
                     >
                       {busyKey === `reject-tutor-${app.id}`
-                        ? "Menolak..."
-                        : "Tolak Pengajuan"}
+                        ? "Declining..."
+                        : "Decline Application"}
                     </Button>
                   </div>
-                  <span className="text-[11px] text-[#5B686D]">
-                    Privasi Bab 4.8: Berkas bukti otomatis dihapus dari Storage
-                    setelah keputusan.
+                  <span className="text-xs text-[#4A5960]">
+                    Credential proof is deleted from storage immediately after
+                    decision.
                   </span>
                 </div>
               </Card>
@@ -636,53 +660,130 @@ export default function AdminConsolePage() {
         )
       ) : null}
 
-      {/* TAB 3: Static QRIS Configuration */}
+      {activeTab === "disputes" ? (
+        !disputedBookings || disputedBookings.length === 0 ? (
+          <Card className="py-12 text-center">
+            <h2 className="text-base font-semibold text-[#263238]">
+              No active escrow disputes
+            </h2>
+            <p className="mt-1 text-sm text-[#4A5960]">
+              Session issues reported by students or tutors appear here while
+              automatic escrow payout stays frozen.
+            </p>
+          </Card>
+        ) : (
+          <div className="space-y-4">
+            {disputedBookings.map(({ booking, learnerName, learnerEmail, tutorName }) => (
+              <Card key={booking.id} className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-semibold text-[#263238]">
+                        {booking.topic} ({formatIdr(booking.price)})
+                      </h2>
+                      <Badge variant="solid">Escrow Frozen</Badge>
+                    </div>
+                    <p className="mt-1 text-sm text-[#4A5960]">
+                      Student: <strong>{learnerName}</strong> ({learnerEmail}) · Tutor:{" "}
+                      <strong>{tutorName}</strong>
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#4A5960] tabular-nums">
+                      Scheduled: {formatWibDateTime(booking.startAt)} · ID:{" "}
+                      <span className="font-mono">{booking.id}</span>
+                    </p>
+                  </div>
+                  <Link
+                    href={`/sesi/${booking.id}`}
+                    className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
+                  >
+                    Inspect Session Room
+                  </Link>
+                </div>
+
+                <div className="rounded-xl border border-[#D48A8A] bg-[#FDF3F3] p-3.5 text-sm text-[#7A2727]">
+                  {booking.declineReason ?? "Issue reported without additional notes."}
+                </div>
+
+                <Input
+                  id={`disp-note-${booking.id}`}
+                  label="Admin Resolution Note (Optional)"
+                  placeholder="e.g. Verified no-show via chat logs; issuing full refund"
+                  value={disputeNoteDrafts[booking.id] ?? ""}
+                  onChange={(e) =>
+                    setDisputeNoteDrafts((prev) => ({
+                      ...prev,
+                      [booking.id]: e.target.value,
+                    }))
+                  }
+                />
+
+                <div className="flex flex-wrap gap-2.5">
+                  <Button
+                    onClick={() => handleResolveDispute(booking.id, "refund_learner")}
+                    disabled={busyKey !== null}
+                    className="border-[#991B1B] bg-[#991B1B] hover:bg-[#7F1D1D]"
+                  >
+                    {busyKey === `dispute-refund_learner-${booking.id}`
+                      ? "Refunding..."
+                      : "Refund Student"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => handleResolveDispute(booking.id, "release_tutor")}
+                    disabled={busyKey !== null}
+                  >
+                    {busyKey === `dispute-release_tutor-${booking.id}`
+                      ? "Releasing..."
+                      : "Release Payout to Tutor"}
+                  </Button>
+                </div>
+              </Card>
+            ))}
+          </div>
+        )
+      ) : null}
+
       {activeTab === "qris" ? (
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
+          <Card className="space-y-4">
             <div>
-              <Badge variant="outline">1 Foto QRIS untuk Semua Transaksi</Badge>
-              <h2 className="mt-1.5 text-lg font-semibold text-[#263238]">
-                Pengaturan QRIS Statis &amp; Gateway
+              <h2 className="text-lg font-semibold text-[#263238]">
+                Static QRIS &amp; Gateway Configuration
               </h2>
-              <p className="text-xs text-[#5B686D]">
-                Unggah satu foto QRIS resmi tim KOLEARA di sini. Semua halaman
-                checkout dan booking langsung menampilkan foto QRIS terbaru ini.
+              <p className="mt-1 text-xs text-[#4A5960]">
+                Upload one official KOLEARA QRIS image here. Every student
+                checkout page displays the latest configuration immediately.
               </p>
             </div>
 
             <form onSubmit={handleSavePaymentConfig} className="space-y-4">
-              <div className="space-y-1">
-                <label className="block text-sm font-medium text-[#263238]">
-                  Mode Pembayaran Aktif
-                </label>
-                <select
-                  value={qrisMode}
-                  onChange={(e) =>
-                    setQrisMode(
-                      e.target.value === "midtrans" ? "midtrans" : "static_qris"
-                    )
-                  }
-                  className="min-h-11 w-full rounded-xl border border-[#CBD6DE] bg-white px-3 text-sm text-[#263238]"
+              <Select
+                id="qris-payment-mode"
+                label="Active Checkout Mode"
+                value={qrisMode}
+                onChange={(e) =>
+                  setQrisMode(
+                    e.target.value === "midtrans" ? "midtrans" : "static_qris"
+                  )
+                }
+              >
+                <option value="static_qris">
+                  KOLEARA Static QRIS + Admin Verification (Primary)
+                </option>
+                <option
+                  value="midtrans"
+                  disabled={!paymentConfig?.midtransEnabled}
                 >
-                  <option value="static_qris">
-                    QRIS Statis KOLEARA + Verifikasi Admin (Utama)
-                  </option>
-                  <option
-                    value="midtrans"
-                    disabled={!paymentConfig?.midtransEnabled}
-                  >
-                    Midtrans Snap{" "}
-                    {paymentConfig?.midtransEnabled
-                      ? "(Aktif)"
-                      : "(Set MIDTRANS_SERVER_KEY di Convex Env terlebih dahulu)"}
-                  </option>
-                </select>
-              </div>
+                  Midtrans Snap{" "}
+                  {paymentConfig?.midtransEnabled
+                    ? "(Enabled)"
+                    : "(Set MIDTRANS_SERVER_KEY in Convex env first)"}
+                </option>
+              </Select>
 
               <Input
                 id="qris-merchant"
-                label="Nama Merchant QRIS"
+                label="QRIS Merchant Name"
                 placeholder="KOLEARA ITS"
                 value={merchantName}
                 onChange={(e) => setMerchantName(e.target.value)}
@@ -691,15 +792,15 @@ export default function AdminConsolePage() {
 
               <Input
                 id="qris-account"
-                label="Info Rekening / NMID Tambahan (Opsional)"
-                placeholder="Contoh: BCA 1234567890 a.n. Bendahara KOLEARA"
+                label="Additional Account / NMID Info (Optional)"
+                placeholder="e.g. BCA 1234567890 (KOLEARA Treasury)"
                 value={accountInfo}
                 onChange={(e) => setAccountInfo(e.target.value)}
               />
 
               <Textarea
                 id="qris-instructions"
-                label="Instruksi Pembayaran untuk Mahasiswa"
+                label="Student Checkout Instructions"
                 rows={3}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
@@ -711,7 +812,7 @@ export default function AdminConsolePage() {
                   htmlFor="qris-photo-upload"
                   className="block text-sm font-medium text-[#263238]"
                 >
-                  Unggah Foto QRIS Statis Tim (PNG / JPG)
+                  Upload Official QRIS Image (PNG, JPG, WebP)
                 </label>
                 <input
                   id="qris-photo-upload"
@@ -719,36 +820,34 @@ export default function AdminConsolePage() {
                   accept="image/png,image/jpeg,image/webp"
                   onChange={handleQrisFileChange}
                   disabled={busyKey === "upload-qris"}
-                  className="block w-full rounded-xl border border-[#CBD6DE] bg-[#F8FAFB] px-3 py-2.5 text-sm text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                  className="block min-h-11 w-full rounded-xl border border-[#7A8E9B] bg-[#F8FAFC] px-3 py-2 text-sm text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
                 />
                 {busyKey === "upload-qris" ? (
-                  <p className="text-xs text-[#3979A5]">
-                    Mengunggah gambar QRIS ke Convex Storage...
+                  <p className="text-xs text-[#285B7B]">
+                    Uploading QRIS image to Convex Storage...
                   </p>
                 ) : null}
               </div>
 
-              <Button
-                type="submit"
-                disabled={busyKey !== null}
-                className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
-              >
+              <Button type="submit" disabled={busyKey !== null}>
                 {busyKey === "save-qris"
-                  ? "Menyimpan..."
-                  : "Simpan Konfigurasi QRIS"}
+                  ? "Saving..."
+                  : "Save QRIS Configuration"}
               </Button>
             </form>
           </Card>
 
-          <Card className="flex flex-col items-center justify-center space-y-4 rounded-[24px] border-[#CBD6DE] bg-[#F8FAFB] p-6 text-center">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#5B686D]">
-              Pratinjau QRIS yang Tampil ke Mahasiswa
+          <Card className="flex flex-col items-center justify-center space-y-4 bg-[#F8FAFC] text-center">
+            <p className="text-xs font-semibold text-[#4A5960]">
+              Live Student Checkout Preview
             </p>
-            <div className="overflow-hidden rounded-2xl border border-[#CBD6DE] bg-white p-4 shadow-xs">
+            <div className="overflow-hidden rounded-2xl border border-[#CBD6DE] bg-white p-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={activeQrisSrc}
-                alt={`QRIS ${merchantName || "KOLEARA"}`}
+                alt={`QRIS preview for ${merchantName || "KOLEARA"}`}
+                width={288}
+                height={288}
                 className="mx-auto max-h-80 w-auto rounded-lg object-contain"
               />
             </div>
@@ -756,63 +855,71 @@ export default function AdminConsolePage() {
               {merchantName || "KOLEARA ITS"}
             </p>
             {accountInfo ? (
-              <p className="text-xs text-[#5B686D]">{accountInfo}</p>
+              <p className="text-xs text-[#4A5960]">{accountInfo}</p>
             ) : null}
           </Card>
         </div>
       ) : null}
 
-      {/* TAB 4: Payouts & Bab 6.1 Pilot Metrics */}
       {activeTab === "payouts" ? (
         <div className="space-y-6">
-          {/* Ready Payout Queue */}
-          <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
+          <Card className="space-y-4">
             <h2 className="text-lg font-semibold text-[#263238]">
-              Antrean Pencairan Honor Tutor (Siap Cair)
+              Tutor Payout Queue (Ready to Disburse)
             </h2>
             {!readyPayouts || readyPayouts.length === 0 ? (
-              <p className="text-sm text-[#5B686D]">
-                Semua honor sesi selesai sudah dicairkan atau belum ada sesi
-                berstatus ready_for_payout.
+              <p className="text-sm text-[#4A5960]">
+                All completed session earnings have been disbursed, or no
+                bookings are currently in ready_for_payout state.
               </p>
             ) : (
               <div className="space-y-3">
                 {readyPayouts.map((item) => {
                   const uploadedProof = payoutProofs[item.tutorId];
+                  const fileInputId = `payout-proof-${item.tutorId}`;
                   return (
                     <div
                       key={item.tutorId}
-                      className="space-y-3 rounded-2xl border border-[#CBD6DE] bg-[#F8FAFB] p-4"
+                      className="space-y-3 rounded-2xl border border-[#CBD6DE] bg-[#F8FAFC] p-4"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <p className="font-semibold text-[#263238]">
                             {item.tutorName}
                           </p>
-                          <p className="text-xs text-[#5B686D]">
-                            {item.bookingIds.length} sesi selesai •{" "}
+                          <p className="text-xs text-[#4A5960] tabular-nums">
+                            {item.bookingIds.length} completed session(s) ·{" "}
                             {item.payoutAccount
-                              ? `${item.payoutAccount.bankOrWallet} ${item.payoutAccount.accountNumber} (a.n. ${item.payoutAccount.accountName})`
-                              : "Tutor belum mengisi rekening pencairan"}
+                              ? `${item.payoutAccount.bankOrWallet} ${item.payoutAccount.accountNumber} (${item.payoutAccount.accountName})`
+                              : "Tutor has not saved a payout account yet"}
                           </p>
                         </div>
-                        <p className="text-lg font-bold text-[#166534]">
+                        <p className="text-lg font-bold text-[#166534] tabular-nums">
                           {formatIdr(item.totalAmount)}
                         </p>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3">
-                        <input
-                          type="file"
-                          accept="image/*,application/pdf"
-                          onChange={(e) =>
-                            handlePayoutProofUpload(item.tutorId, e)
-                          }
-                          className="text-xs text-[#5B686D]"
-                        />
+                        <div className="flex flex-col gap-1">
+                          <label
+                            htmlFor={fileInputId}
+                            className="text-xs font-medium text-[#263238]"
+                          >
+                            Optional Transfer Receipt
+                          </label>
+                          <input
+                            id={fileInputId}
+                            type="file"
+                            accept="image/*,application/pdf"
+                            onChange={(e) =>
+                              handlePayoutProofUpload(item.tutorId, e)
+                            }
+                            className="min-h-11 rounded-xl border border-[#7A8E9B] bg-white px-2.5 py-1.5 text-xs text-[#263238] file:mr-2.5 file:rounded-lg file:border-0 file:bg-[#EAF2F7] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#285B7B]"
+                          />
+                        </div>
                         {uploadedProof ? (
-                          <span className="text-xs font-medium text-[#166534]">
-                            ✓ {uploadedProof.fileName}
+                          <span className="text-xs font-semibold text-[#166534]">
+                            Attached: {uploadedProof.fileName}
                           </span>
                         ) : null}
                         <Button
@@ -821,11 +928,10 @@ export default function AdminConsolePage() {
                             handleCreatePayout(item.tutorId, item.bookingIds)
                           }
                           disabled={busyKey !== null}
-                          className="bg-[#285B7B] border-[#285B7B] hover:bg-[#1E4761]"
                         >
                           {busyKey === `payout-${item.tutorId}`
-                            ? "Mencatat..."
-                            : "Tandai Sudah Ditransfer (Cairkan)"}
+                            ? "Recording..."
+                            : "Record Payout Transfer"}
                         </Button>
                       </div>
                     </div>
@@ -835,26 +941,25 @@ export default function AdminConsolePage() {
             )}
           </Card>
 
-          {/* Payout History */}
           {payoutHistory && payoutHistory.length > 0 ? (
-            <Card className="space-y-3 rounded-[24px] border-[#CBD6DE] p-6">
+            <Card className="space-y-3">
               <h2 className="text-base font-semibold text-[#263238]">
-                Riwayat Batch Payout Terakhir
+                Recent Payout Batches
               </h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 {payoutHistory.slice(0, 10).map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-xl border border-[#E3E7E9] bg-[#F8FAFB] p-3.5 text-xs"
+                    className="rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3.5 text-xs"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#263238]">
-                        {p.tutorId} — {formatIdr(p.amount)}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#263238] tabular-nums">
+                        {p.tutorId}: {formatIdr(p.amount)}
                       </span>
-                      <Badge variant="solid">Cair</Badge>
+                      <Badge variant="solid">Paid Out</Badge>
                     </div>
-                    <p className="mt-1 text-[#5B686D]">
-                      {p.bookingIds.length} sesi •{" "}
+                    <p className="mt-1 text-[#4A5960] tabular-nums">
+                      {p.bookingIds.length} session(s) ·{" "}
                       {p.paidOutAt ? formatWibDateTime(p.paidOutAt) : "-"}
                     </p>
                     {p.proofUrl ? (
@@ -862,9 +967,9 @@ export default function AdminConsolePage() {
                         href={p.proofUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-1 inline-block font-semibold text-[#3979A5] hover:underline"
+                        className="mt-1 inline-flex min-h-11 items-center font-semibold text-[#285B7B] underline underline-offset-4"
                       >
-                        Bukti Transfer ↗
+                        Transfer Receipt
                       </a>
                     ) : null}
                   </div>
@@ -873,28 +978,27 @@ export default function AdminConsolePage() {
             </Card>
           ) : null}
 
-          {/* Bab 6.1 Pilot Metrics */}
           {pilotMetrics ? (
-            <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
-              <div>
-                <Badge variant="outline">Brief Bab 6.1 — Pilot Metrics</Badge>
-                <h2 className="mt-1.5 text-lg font-semibold text-[#263238]">
-                  Metrik Performa Pilot KOLEARA
-                </h2>
-              </div>
+            <Card className="space-y-4">
+              <h2 className="text-lg font-semibold text-[#263238]">
+                KOLEARA Pilot Performance Metrics
+              </h2>
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                <MetricBox label="Total Pengguna" value={String(pilotMetrics.totalUsers)} />
                 <MetricBox
-                  label="Tutor Terverifikasi"
+                  label="Total Users"
+                  value={String(pilotMetrics.totalUsers)}
+                />
+                <MetricBox
+                  label="Verified Tutors"
                   value={String(pilotMetrics.totalVerifiedTutors)}
                 />
                 <MetricBox
-                  label="Total Booking"
+                  label="Total Bookings"
                   value={String(pilotMetrics.totalBookings)}
                 />
                 <MetricBox
-                  label="Sesi Selesai"
+                  label="Completed Sessions"
                   value={String(pilotMetrics.completedBookings)}
                 />
                 <MetricBox
@@ -913,7 +1017,7 @@ export default function AdminConsolePage() {
                   label="Median Time to Accept"
                   value={
                     pilotMetrics.medianTimeToAcceptMinutes !== null
-                      ? `${pilotMetrics.medianTimeToAcceptMinutes} mnt`
+                      ? `${pilotMetrics.medianTimeToAcceptMinutes} min`
                       : "-"
                   }
                 />
@@ -921,7 +1025,7 @@ export default function AdminConsolePage() {
                   label="Median Time to 1st Request"
                   value={
                     pilotMetrics.medianTimeToFirstRequestMinutes !== null
-                      ? `${pilotMetrics.medianTimeToFirstRequestMinutes} mnt`
+                      ? `${pilotMetrics.medianTimeToFirstRequestMinutes} min`
                       : "-"
                   }
                 />
@@ -934,23 +1038,23 @@ export default function AdminConsolePage() {
                   value={`${pilotMetrics.averagePacingRating}/5`}
                 />
                 <MetricBox
-                  label="Total Ulasan"
+                  label="Total Reviews"
                   value={String(pilotMetrics.totalReviews)}
                 />
                 <MetricBox
-                  label="Total Revenue"
+                  label="Total Escrow Volume"
                   value={formatIdr(pilotMetrics.totalRevenueIdr)}
                 />
                 <MetricBox
-                  label="Escrow Ditahan"
+                  label="Currently Held"
                   value={formatIdr(pilotMetrics.totalEscrowHeldIdr)}
                 />
                 <MetricBox
-                  label="Honor Sudah Cair"
+                  label="Total Disbursed"
                   value={formatIdr(pilotMetrics.totalPaidOutIdr)}
                 />
                 <MetricBox
-                  label="Dibatalkan / Expired"
+                  label="Cancelled / Expired"
                   value={`${pilotMetrics.cancelledBookings} / ${pilotMetrics.expiredBookings}`}
                 />
               </div>
@@ -964,9 +1068,11 @@ export default function AdminConsolePage() {
 
 function MetricBox({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-[#E3E7E9] bg-[#F8FAFB] p-3.5">
-      <p className="text-[11px] font-medium text-[#5B686D]">{label}</p>
-      <p className="mt-1 text-lg font-bold text-[#263238]">{value}</p>
+    <div className="rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3.5">
+      <p className="text-xs font-medium text-[#4A5960]">{label}</p>
+      <p className="mt-1 text-lg font-bold text-[#263238] tabular-nums">
+        {value}
+      </p>
     </div>
   );
 }
