@@ -12,9 +12,13 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.startsWith("@/")) {
       const base = path.join(rootDir, specifier.slice(2));
-      const resolved = fs.existsSync(`${base}.ts`)
-        ? `${base}.ts`
-        : path.join(base, "index.ts");
+      const candidates = [
+        `${base}.ts`,
+        `${base}.js`,
+        path.join(base, "index.ts"),
+        path.join(base, "index.js"),
+      ];
+      const resolved = candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
       return nextResolve(pathToFileURL(resolved).href, context);
     }
     if (
@@ -24,8 +28,17 @@ registerHooks({
     ) {
       const parentDir = path.dirname(fileURLToPath(context.parentURL));
       const base = path.resolve(parentDir, specifier);
-      if (base.startsWith(rootDir) && fs.existsSync(`${base}.ts`)) {
-        return nextResolve(pathToFileURL(`${base}.ts`).href, context);
+      if (base.toLowerCase().startsWith(rootDir.toLowerCase())) {
+        const candidates = [
+          `${base}.ts`,
+          `${base}.js`,
+          path.join(base, "index.ts"),
+          path.join(base, "index.js"),
+        ];
+        const resolved = candidates.find((candidate) => fs.existsSync(candidate));
+        if (resolved) {
+          return nextResolve(pathToFileURL(resolved).href, context);
+        }
       }
     }
     return nextResolve(specifier, context);

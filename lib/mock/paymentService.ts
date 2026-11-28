@@ -1,6 +1,5 @@
 import type { CheckoutViewData, Payment, ServiceResult } from "@/lib/contracts";
 import {
-  getConvexMutationHandlers,
   getDemoStateSnapshot,
   updateDemoState,
 } from "@/lib/mock/store";
@@ -98,13 +97,6 @@ export const paymentService = {
       };
     });
 
-    if (result.ok) {
-      getConvexMutationHandlers()?.startPayment({
-        bookingId: params.bookingId,
-        actorUserId: params.actorUserId,
-      });
-    }
-
     return result;
   },
 
@@ -181,14 +173,6 @@ export const paymentService = {
       };
     });
 
-    if (result.ok) {
-      getConvexMutationHandlers()?.submitDemoProof({
-        bookingId: params.bookingId,
-        actorUserId: params.actorUserId,
-        proofName: params.proofName,
-      });
-    }
-
     return result;
   },
 
@@ -201,7 +185,6 @@ export const paymentService = {
       code: "BOOKING_NOT_FOUND",
       error: "Booking not found.",
     };
-    let didTransition = false;
 
     updateDemoState((prev) => {
       const booking = prev.bookings.find((b) => b.id === params.bookingId);
@@ -243,7 +226,6 @@ export const paymentService = {
         rejectionReason: undefined,
       };
 
-      didTransition = true;
       result = { ok: true, data: paidPayment };
       return {
         ...prev,
@@ -257,13 +239,6 @@ export const paymentService = {
         ),
       };
     });
-
-    if (didTransition) {
-      getConvexMutationHandlers()?.completeDemoQris({
-        bookingId: params.bookingId,
-        actorUserId: params.actorUserId,
-      });
-    }
 
     return result;
   },
@@ -333,13 +308,6 @@ export const paymentService = {
         ),
       };
     });
-
-    if (result.ok) {
-      getConvexMutationHandlers()?.simulateVerification({
-        bookingId: params.bookingId,
-        decision: params.decision,
-      });
-    }
 
     return result;
   },

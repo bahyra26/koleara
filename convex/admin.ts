@@ -2,12 +2,14 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
 import {
+  generateAppId,
   isAdminRequestAuthorized,
   mapTutorDoc,
   resolveSessionUser,
 } from "./lib/auth";
 import { badgeValidator } from "./schema";
 import {
+  escapeHtml,
   paymentObjectValidator,
   payoutObjectValidator,
   sanitizeProofFileName,
@@ -21,12 +23,14 @@ export const listPendingApplications = query({
   args: {
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(tutorApplicationObjectValidator),
   handler: async (ctx, args) => {
     const admin = await isAdminRequestAuthorized(ctx, {
       sessionToken: args.sessionToken,
       adminKey: args.adminKey,
+      nowMs: args.nowMs,
     });
     if (!admin.authorized) return [];
     const rows = await ctx.db
@@ -179,7 +183,7 @@ export const approveTutorApplication = mutation({
 
     const tutorAppId =
       existingTutor?.appId ??
-      `tutor-${nameSlug}-${now.toString(36).slice(-4)}`;
+      `tutor-${nameSlug}-${crypto.randomUUID().slice(0, 6)}`;
 
     const badge = args.badge ?? "grade";
     let tutorDocId = existingTutor?._id;
@@ -273,7 +277,7 @@ export const approveTutorApplication = mutation({
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: user.email,
         subject: "[KOLEARA] Pengajuan Tutor Anda Disetujui!",
-        html: `<p>Halo ${application.name},</p><p>Selamat! Pengajuan tutor Anda telah diverifikasi (lencana: <strong>${badge === "asdos" ? "Verified Asdos" : "Verified Grade"}</strong>). Profil Anda kini tampil di pencarian tutor KOLEARA.</p>`,
+        html: `<p>Halo ${escapeHtml(application.name)},</p><p>Selamat! Pengajuan tutor Anda telah diverifikasi (lencana: <strong>${badge === "asdos" ? "Verified Asdos" : "Verified Grade"}</strong>). Profil Anda kini tampil di pencarian tutor KOLEARA.</p>`,
       });
     }
 
@@ -341,7 +345,7 @@ export const rejectTutorApplication = mutation({
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: user.email,
         subject: "[KOLEARA] Pembaruan Pengajuan Tutor",
-        html: `<p>Halo ${application.name},</p><p>Mohon maaf, pengajuan tutor Anda belum dapat disetujui. Alasan: ${reason}</p><p>Anda dapat mengajukan ulang melalui halaman Jadi Tutor.</p>`,
+        html: `<p>Halo ${escapeHtml(application.name)},</p><p>Mohon maaf, pengajuan tutor Anda belum dapat disetujui. Alasan: ${escapeHtml(reason)}</p><p>Anda dapat mengajukan ulang melalui halaman Jadi Tutor.</p>`,
       });
     }
 
@@ -353,12 +357,14 @@ export const listPendingPayments = query({
   args: {
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(paymentObjectValidator),
   handler: async (ctx, args) => {
     const admin = await isAdminRequestAuthorized(ctx, {
       sessionToken: args.sessionToken,
       adminKey: args.adminKey,
+      nowMs: args.nowMs,
     });
     if (!admin.authorized) return [];
     const rows = await ctx.db
@@ -397,12 +403,13 @@ export const listPendingPayments = query({
 });
 
 /**
- * Brief F11: Admin payout queue — groups completed/forfeited bookings ready for payout by tutor.
+ * Brief F11: Admin payout queue — queries `by_escrowStatus` directly so historical paid_out rows never truncate active payouts.
  */
 export const listReadyPayouts = query({
   args: {
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(
     v.object({
@@ -417,25 +424,14 @@ export const listReadyPayouts = query({
     const admin = await isAdminRequestAuthorized(ctx, {
       sessionToken: args.sessionToken,
       adminKey: args.adminKey,
+      nowMs: args.nowMs,
     });
     if (!admin.authorized) return [];
 
-    const [completedBookings, cancelledBookings] = await Promise.all([
-      ctx.db
-        .query("bookings")
-        .withIndex("by_status_and_createdAt", (q) => q.eq("status", "completed"))
-        .order("desc")
-        .take(200),
-      ctx.db
-        .query("bookings")
-        .withIndex("by_status_and_createdAt", (q) => q.eq("status", "cancelled"))
-        .order("desc")
-        .take(200),
-    ]);
-
-    const ready = [...completedBookings, ...cancelledBookings].filter(
-      (b) => b.escrowStatus === "ready_for_payout",
-    );
+    const ready = await ctx.db
+      .query("bookings")
+      .withIndex("by_escrowStatus", (q) => q.eq("escrowStatus", "ready_for_payout"))
+      .take(500);
 
     const byTutor = new Map<string, { amount: number; bookingIds: string[] }>();
     for (const b of ready) {
@@ -519,16 +515,16 @@ export const createPayoutBatch = mutation({
       };
     }
 
-    const tutorBookings = await ctx.db
+    const readyBookings = await ctx.db
       .query("bookings")
-      .withIndex("by_tutorId_and_startAt", (q) => q.eq("tutorId", tutor.appId))
+      .withIndex("by_tutorId_and_escrowStatus", (q) =>
+        q.eq("tutorId", tutor.appId).eq("escrowStatus", "ready_for_payout"),
+      )
       .take(200);
 
     const allowedIds = args.bookingIds ? new Set(args.bookingIds) : null;
-    const eligible = tutorBookings.filter(
-      (b) =>
-        b.escrowStatus === "ready_for_payout" &&
-        (!allowedIds || allowedIds.has(b.appId)),
+    const eligible = readyBookings.filter(
+      (b) => !allowedIds || allowedIds.has(b.appId),
     );
 
     if (eligible.length === 0) {
@@ -541,7 +537,7 @@ export const createPayoutBatch = mutation({
 
     const totalAmount = eligible.reduce((sum, b) => sum + b.price, 0);
     const bookingIds = eligible.map((b) => b.appId);
-    const payoutAppId = `payout-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const payoutAppId = generateAppId("payout", now);
     const proofFileName = args.proofFileName
       ? sanitizeProofFileName(args.proofFileName)
       : undefined;
@@ -577,7 +573,7 @@ export const createPayoutBatch = mutation({
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: tutorUser.email,
         subject: `[KOLEARA] Honor Rp${totalAmount.toLocaleString("id-ID")} telah dicairkan`,
-        html: `<p>Halo ${tutor.name},</p><p>Honor untuk ${bookingIds.length} sesi sebesar <strong>Rp${totalAmount.toLocaleString("id-ID")}</strong> telah ditransfer oleh admin KOLEARA.</p>`,
+        html: `<p>Halo ${escapeHtml(tutor.name)},</p><p>Honor untuk ${bookingIds.length} sesi sebesar <strong>Rp${totalAmount.toLocaleString("id-ID")}</strong> telah ditransfer oleh admin KOLEARA.</p>`,
       });
     }
 
@@ -605,12 +601,14 @@ export const listPayouts = query({
     tutorId: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(payoutObjectValidator),
   handler: async (ctx, args) => {
     const admin = await isAdminRequestAuthorized(ctx, {
       sessionToken: args.sessionToken,
       adminKey: args.adminKey,
+      nowMs: args.nowMs,
     });
 
     if (args.tutorId) {
@@ -622,13 +620,16 @@ export const listPayouts = query({
         .take(50);
 
       if (!admin.authorized) {
-        // Only allow the owning tutor to read their own payout history
         const tutor = await ctx.db
           .query("tutors")
           .withIndex("by_appId", (q) => q.eq("appId", tutorId))
           .first();
         if (!tutor) return [];
-        const caller = await resolveSessionUser(ctx, args.sessionToken);
+        const caller = await resolveSessionUser(
+          ctx,
+          args.sessionToken,
+          args.nowMs,
+        );
         if (!caller || caller.appId !== tutor.userId) return [];
       }
 

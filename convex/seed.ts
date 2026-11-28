@@ -409,9 +409,9 @@ async function insertInitialSeedData(ctx: MutationCtx): Promise<void> {
       key: "default",
       mode: "static_qris",
       merchantName: "KOLEARA ITS",
-      qrisImageUrl: "/qris-koleara.png",
+      qrisImageUrl: "/qris-koleara.svg",
       instructions:
-        "Scan QRIS KOLEARA menggunakan e-wallet atau mobile banking sesuai nominal tepat, lalu unggah bukti transfer untuk diverifikasi admin.",
+        "Scan QRIS KOLEARA with your e-wallet or mobile banking app for the exact amount, then upload your transfer receipt for admin verification.",
       updatedAt: SEED_BASE_TIME,
     });
   }

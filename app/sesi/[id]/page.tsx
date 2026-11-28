@@ -13,6 +13,7 @@ import { Notice } from "@/components/ui/Notice";
 import { useAuth } from "@/features/auth/useAuth";
 import type { BookingStatus, DifficultyTier } from "@/lib/contracts";
 import { formatIdr, formatWibDateTime } from "@/lib/formatters";
+import { isSafeHttpsUrl } from "@/lib/validators";
 
 const TIMELINE_STEPS: Array<{ key: string; label: string }> = [
   { key: "requested", label: "Diajukan" },
@@ -345,6 +346,12 @@ function SessionTrackerContent() {
               <Badge variant="outline">
                 Escrow: {booking.escrowStatus ?? "none"}
               </Badge>
+              {(booking.sessionCount ?? 1) > 1 ? (
+                <Badge variant="outline">
+                  Progres: {booking.completedSessionsCount ?? 0}/
+                  {booking.sessionCount} sesi
+                </Badge>
+              ) : null}
               <span className="font-mono text-xs text-[#5B686D]">
                 {booking.id}
               </span>
@@ -455,7 +462,7 @@ function SessionTrackerContent() {
                       <p className="break-all text-sm font-semibold text-[#285B7B]">
                         {booking.meetingLink}
                       </p>
-                      {booking.meetingLink.startsWith("http") ? (
+                      {isSafeHttpsUrl(booking.meetingLink) ? (
                         <a
                           href={booking.meetingLink}
                           target="_blank"

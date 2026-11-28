@@ -1,6 +1,5 @@
 import type { Role, ServiceResult, User } from "@/lib/contracts";
 import {
-  getConvexMutationHandlers,
   getDemoStateSnapshot,
   resetDemoStore,
   updateDemoState,
@@ -169,15 +168,6 @@ export const authService = {
         lastLearnerId: newUser.id,
       };
     });
-
-    if (result.ok) {
-      getConvexMutationHandlers()?.verifyDemoOtp({
-        email: emailCheck.normalized,
-        otp: otpCheck.normalized,
-        mode: params.mode,
-        name: trimmedName || undefined,
-      });
-    }
 
     return result;
   },

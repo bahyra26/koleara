@@ -13,7 +13,6 @@ import {
 import {
   canRevealSensitiveContact,
   isAdminRequestAuthorized,
-  isDemoFallbackAllowed,
   mapTutorDoc,
   mapUserDoc,
   resolveActorUser,
@@ -22,6 +21,7 @@ import { paymentModeValidator } from "./schema";
 import {
   bookingObjectValidator,
   courseObjectValidator,
+  escapeHtml,
   paymentConfigObjectValidator,
   paymentObjectValidator,
   sanitizeProofFileName,
@@ -29,6 +29,38 @@ import {
   tutorObjectValidator,
   userObjectValidator,
 } from "./validators";
+
+const ACTIVE_LOCK_STATUSES = new Set([
+  "accepted",
+  "paid",
+  "tutor_marked_done",
+  "completed",
+]);
+
+async function hasOtherActiveConflict(
+  ctx: MutationCtx,
+  booking: Doc<"bookings">,
+): Promise<boolean> {
+  const newStart = booking.startAt;
+  const newEnd = booking.startAt + booking.durationMinutes * 60_000;
+  const windowStart = newStart - 60 * 60_000;
+  const rows = await ctx.db
+    .query("bookings")
+    .withIndex("by_tutorId_and_startAt", (q) =>
+      q
+        .eq("tutorId", booking.tutorId)
+        .gt("startAt", windowStart)
+        .lt("startAt", newEnd),
+    )
+    .take(50);
+
+  return rows.some((other) => {
+    if (other.appId === booking.appId) return false;
+    if (!ACTIVE_LOCK_STATUSES.has(other.status)) return false;
+    const otherEnd = other.startAt + other.durationMinutes * 60_000;
+    return newStart < otherEnd && other.startAt < newEnd;
+  });
+}
 
 async function mapPaymentDoc(
   ctx: QueryCtx | MutationCtx,
@@ -58,6 +90,14 @@ async function mapPaymentDoc(
   };
 }
 
+function normalizeDefaultQrisUrl(url: string | undefined): string {
+  const trimmed = url?.trim();
+  if (!trimmed || trimmed === "/qris-koleara.png") {
+    return "/qris-koleara.svg";
+  }
+  return trimmed;
+}
+
 async function resolvePaymentConfig(ctx: QueryCtx | MutationCtx) {
   const saved = await ctx.db
     .query("paymentConfigs")
@@ -66,9 +106,12 @@ async function resolvePaymentConfig(ctx: QueryCtx | MutationCtx) {
 
   const midtransEnabled = Boolean(env.MIDTRANS_SERVER_KEY?.trim());
   if (saved) {
+    const fallbackUrl = normalizeDefaultQrisUrl(
+      saved.qrisImageUrl ?? env.KOLEARA_STATIC_QRIS_URL,
+    );
     const qrisImageUrl = saved.qrisStorageId
-      ? ((await ctx.storage.getUrl(saved.qrisStorageId)) ?? saved.qrisImageUrl)
-      : (saved.qrisImageUrl ?? env.KOLEARA_STATIC_QRIS_URL?.trim() ?? "/qris-koleara.png");
+      ? ((await ctx.storage.getUrl(saved.qrisStorageId)) ?? fallbackUrl)
+      : fallbackUrl;
     return {
       mode: saved.mode,
       merchantName: saved.merchantName,
@@ -83,9 +126,9 @@ async function resolvePaymentConfig(ctx: QueryCtx | MutationCtx) {
   return {
     mode: "static_qris" as const,
     merchantName: env.KOLEARA_STATIC_QRIS_MERCHANT?.trim() || "KOLEARA ITS",
-    qrisImageUrl: env.KOLEARA_STATIC_QRIS_URL?.trim() || "/qris-koleara.png",
+    qrisImageUrl: normalizeDefaultQrisUrl(env.KOLEARA_STATIC_QRIS_URL),
     instructions:
-      "Scan QRIS KOLEARA menggunakan e-wallet atau mobile banking sesuai nominal tepat, lalu unggah bukti transfer agar diverifikasi admin.",
+      "Scan QRIS KOLEARA with your e-wallet or mobile banking app for the exact amount, then upload your transfer receipt for admin verification.",
     accountInfo: undefined,
     midtransEnabled,
     updatedAt: 0,
@@ -194,6 +237,7 @@ export const getCheckoutByBooking = query({
     userId: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.union(
     v.object({
@@ -213,7 +257,7 @@ export const getCheckoutByBooking = query({
       .first();
     if (!booking) return null;
 
-    const [tutor, learner, course, paymentRow, paymentConfig] =
+    const [tutor, learner, course, paymentRow, paymentConfig, admin, actor] =
       await Promise.all([
         ctx.db
           .query("tutors")
@@ -232,28 +276,25 @@ export const getCheckoutByBooking = query({
           .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
           .first(),
         resolvePaymentConfig(ctx),
+        isAdminRequestAuthorized(ctx, {
+          sessionToken: args.sessionToken,
+          adminKey: args.adminKey,
+          nowMs: args.nowMs,
+        }),
+        resolveActorUser(ctx, {
+          sessionToken: args.sessionToken,
+          fallbackUserId: args.userId,
+          nowMs: args.nowMs,
+        }),
       ]);
 
     if (!tutor || !learner || !course) return null;
 
-    const admin = await isAdminRequestAuthorized(ctx, {
-      sessionToken: args.sessionToken,
-      adminKey: args.adminKey,
-    });
-
-    if (!admin.authorized) {
-      if (args.sessionToken !== undefined || args.userId !== undefined) {
-        const actor = await resolveActorUser(ctx, {
-          sessionToken: args.sessionToken,
-          fallbackUserId: args.userId,
-        });
-        if (
-          !actor ||
-          (booking.learnerId !== actor.appId && tutor.userId !== actor.appId)
-        ) {
-          return null;
-        }
-      }
+    const isParticipant = Boolean(
+      actor && (booking.learnerId === actor.appId || tutor.userId === actor.appId),
+    );
+    if (!admin.authorized && !isParticipant) {
+      return null;
     }
 
     const revealContact =
@@ -283,6 +324,7 @@ export const getCheckoutByBooking = query({
         startAt: booking.startAt,
         durationMinutes: booking.durationMinutes,
         sessionCount: booking.sessionCount,
+        completedSessionsCount: booking.completedSessionsCount,
         price: booking.price,
         meetingMode: booking.meetingMode,
         brief: booking.brief,
@@ -538,123 +580,6 @@ export const submitDemoProof = mutation({
   },
 });
 
-export const completeDemoQris = mutation({
-  args: {
-    sessionToken: v.optional(v.string()),
-    bookingId: v.string(),
-    actorUserId: v.string(),
-  },
-  returns: serviceResultValidator(paymentObjectValidator),
-  handler: async (ctx, args) => {
-    if (!isDemoFallbackAllowed()) {
-      return {
-        ok: false as const,
-        code: "DEMO_DISABLED",
-        error:
-          "Konfirmasi otomatis demo dinonaktifkan di produksi. Unggah bukti QRIS untuk diverifikasi admin atau bayar via Midtrans.",
-      };
-    }
-
-    const now = Date.now();
-    const actor = await resolveActorUser(ctx, {
-      sessionToken: args.sessionToken,
-      fallbackUserId: args.actorUserId,
-      nowMs: now,
-    });
-    if (!actor) {
-      return {
-        ok: false as const,
-        code: "UNAUTHORIZED",
-        error: "Sign in to complete payment.",
-      };
-    }
-
-    const booking = await ctx.db
-      .query("bookings")
-      .withIndex("by_appId", (q) => q.eq("appId", args.bookingId))
-      .first();
-    if (!booking) {
-      return {
-        ok: false as const,
-        code: "BOOKING_NOT_FOUND",
-        error: "Booking not found.",
-      };
-    }
-    if (booking.learnerId !== actor.appId) {
-      return {
-        ok: false as const,
-        code: "FORBIDDEN",
-        error: "Only the learner who created this booking can complete payment.",
-      };
-    }
-
-    const existing = await ctx.db
-      .query("payments")
-      .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
-      .first();
-
-    if (booking.status === "paid" && existing?.status === "paid") {
-      return {
-        ok: true as const,
-        data: await mapPaymentDoc(ctx, existing),
-      };
-    }
-
-    if (booking.status !== "accepted") {
-      return {
-        ok: false as const,
-        code: "NOT_ACCEPTED",
-        error: "This booking cannot be paid in its current state.",
-      };
-    }
-
-    if (booking.paymentExpiryJobId) {
-      await ctx.scheduler.cancel(booking.paymentExpiryJobId);
-    }
-
-    const appId = existing?.appId ?? `pay-${booking.appId}`;
-    const proofName = existing?.proofName ?? "qris-auto-demo.png";
-    const submittedAt = existing?.submittedAt ?? now;
-
-    let docId = existing?._id;
-    if (existing) {
-      await ctx.db.patch("payments", existing._id, {
-        status: "paid",
-        paymentMethod: existing.paymentMethod ?? "static_qris",
-        proofName,
-        submittedAt,
-        verifiedAt: now,
-        paidAt: now,
-        rejectionReason: undefined,
-      });
-    } else {
-      docId = await ctx.db.insert("payments", {
-        appId,
-        bookingId: booking.appId,
-        amount: booking.price,
-        status: "paid",
-        paymentMethod: "static_qris",
-        proofName,
-        submittedAt,
-        verifiedAt: now,
-        paidAt: now,
-      });
-    }
-
-    await ctx.db.patch("bookings", booking._id, {
-      status: "paid",
-      paidAt: now,
-      escrowStatus: "held",
-    });
-
-    const updated = await ctx.db.get("payments", docId!);
-    return {
-      ok: true as const,
-      data: await mapPaymentDoc(ctx, updated!),
-    };
-  },
-});
-
 /**
  * Admin manual verification for Static QRIS (primary payment flow before Midtrans live).
  */
@@ -714,6 +639,15 @@ export const simulateVerification = mutation({
     }
 
     if (args.decision === "approve") {
+      if (await hasOtherActiveConflict(ctx, booking)) {
+        return {
+          ok: false as const,
+          code: "SCHEDULE_CONFLICT",
+          error:
+            "Slot jadwal ini sudah terisi sesi aktif lain. Batalkan/refund pembayaran ini.",
+        };
+      }
+
       if (booking.paymentExpiryJobId) {
         await ctx.scheduler.cancel(booking.paymentExpiryJobId);
       }
@@ -739,11 +673,12 @@ export const simulateVerification = mutation({
           .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
           .first(),
       ]);
+      const safeTopic = escapeHtml(booking.topic);
       if (learner) {
         await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
           to: learner.email,
           subject: `[KOLEARA] Pembayaran terverifikasi — Sesi ${booking.topic} terjadwal`,
-          html: `<p>Halo ${learner.name},</p><p>Pembayaran sebesar <strong>Rp${payment.amount.toLocaleString("id-ID")}</strong> telah diverifikasi. Link meeting dan kontak WhatsApp tutor sekarang sudah terbuka di halaman Sesi Saya.</p>`,
+          html: `<p>Halo ${escapeHtml(learner.name)},</p><p>Pembayaran sebesar <strong>Rp${payment.amount.toLocaleString("id-ID")}</strong> telah diverifikasi. Link meeting dan kontak WhatsApp tutor sekarang sudah terbuka di halaman Sesi Saya.</p>`,
         });
       }
       if (tutor) {
@@ -755,7 +690,7 @@ export const simulateVerification = mutation({
           await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
             to: tutorUser.email,
             subject: `[KOLEARA] Sesi ${booking.topic} sudah dibayar learner`,
-            html: `<p>Halo ${tutor.name},</p><p>Pembayaran learner untuk sesi <strong>${booking.topic}</strong> telah masuk ke escrow KOLEARA. Silakan pastikan link meeting/lokasi sudah terisi di Dashboard Tutor.</p>`,
+            html: `<p>Halo ${escapeHtml(tutor.name)},</p><p>Pembayaran learner untuk sesi <strong>${safeTopic}</strong> telah masuk ke escrow KOLEARA. Silakan pastikan link meeting/lokasi sudah terisi di Dashboard Tutor.</p>`,
           });
         }
       }
@@ -793,6 +728,7 @@ export const getBookingForMidtransInternal = internalQuery({
     bookingId: v.string(),
     sessionToken: v.optional(v.string()),
     actorUserId: v.optional(v.string()),
+    nowMs: v.number(),
   },
   returns: v.union(
     v.object({
@@ -801,7 +737,7 @@ export const getBookingForMidtransInternal = internalQuery({
       learnerName: v.string(),
       learnerEmail: v.string(),
       tutorName: v.string(),
-      courseName: v.string(),
+      courseName: stringOrFallbackValidator(),
       topic: v.string(),
       amount: v.number(),
       status: v.string(),
@@ -815,6 +751,7 @@ export const getBookingForMidtransInternal = internalQuery({
     const actor = await resolveActorUser(ctx, {
       sessionToken: args.sessionToken,
       fallbackUserId: args.actorUserId,
+      nowMs: args.nowMs,
     });
     if (!actor) return null;
 
@@ -856,6 +793,10 @@ export const getBookingForMidtransInternal = internalQuery({
     };
   },
 });
+
+function stringOrFallbackValidator() {
+  return v.string();
+}
 
 export const attachMidtransSnapInternal = internalMutation({
   args: {
@@ -945,6 +886,33 @@ export const handleMidtransWebhookInternal = internalMutation({
       if (payment.status === "paid" && booking.status === "paid") {
         return { handled: true, idempotent: true, status: "paid" };
       }
+      if (payment.status === "refunded") {
+        return { handled: true, idempotent: true, status: "refund_required" };
+      }
+
+      const conflicted = await hasOtherActiveConflict(ctx, booking);
+      if (booking.status !== "accepted" || conflicted) {
+        await ctx.db.patch("payments", payment._id, {
+          status: "refunded",
+          paymentMethod: args.paymentType ?? "midtrans",
+          midtransTransactionId: args.transactionId,
+          paidAt: now,
+          refundedAt: now,
+          rejectionReason:
+            "Pembayaran diterima setelah batas waktu habis atau slot sudah terisi; masuk antrean refund penuh.",
+        });
+        await ctx.db.patch("bookings", booking._id, {
+          status: "cancelled",
+          cancelledAt: booking.cancelledAt ?? now,
+          cancelledBy: booking.cancelledBy ?? "system-midtrans-late",
+          escrowStatus: "refunded",
+          declineReason:
+            booking.declineReason ??
+            "Pembayaran masuk setelah batas waktu / slot terisi — refund penuh.",
+        });
+        return { handled: true, status: "refund_required" };
+      }
+
       if (booking.paymentExpiryJobId) {
         await ctx.scheduler.cancel(booking.paymentExpiryJobId);
       }
@@ -969,7 +937,7 @@ export const handleMidtransWebhookInternal = internalMutation({
       args.transactionStatus === "cancel" ||
       args.transactionStatus === "deny"
     ) {
-      if (payment.status === "paid") {
+      if (payment.status === "paid" || payment.status === "refunded") {
         return { handled: true, idempotent: true, status: "already_paid" };
       }
       await ctx.db.patch("payments", payment._id, {

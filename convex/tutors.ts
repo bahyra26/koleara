@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { mapTutorDoc, resolveActorUser } from "./lib/auth";
+import { generateAppId, mapTutorDoc, resolveActorUser } from "./lib/auth";
 import { rankVerifiedTutors } from "./matching";
 import { languageValidator, tutorLocationValidator } from "./schema";
 import {
@@ -190,6 +190,13 @@ export const upsertTutorAvailabilitySlots = mutation({
     }
 
     const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const seenKeys = new Set<string>();
+    const dedupedSlots: Array<{
+      dayOfWeek: number;
+      startTime: string;
+      endTime: string;
+    }> = [];
+
     for (const s of args.slots) {
       if (
         !Number.isInteger(s.dayOfWeek) ||
@@ -204,6 +211,17 @@ export const upsertTutorAvailabilitySlots = mutation({
           error: "Format hari (0–6) atau jam (HH:MM) slot tidak valid.",
         };
       }
+      if (s.endTime <= s.startTime) {
+        return {
+          ok: false as const,
+          code: "INVALID_INPUT",
+          error: "Jam selesai slot harus lebih besar daripada jam mulai.",
+        };
+      }
+      const key = `${s.dayOfWeek}-${s.startTime}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      dedupedSlots.push(s);
     }
 
     const existing = await ctx.db
@@ -227,8 +245,8 @@ export const upsertTutorAvailabilitySlots = mutation({
     ];
     const displaySlots: string[] = [];
 
-    for (let i = 0; i < args.slots.length; i += 1) {
-      const s = args.slots[i]!;
+    for (let i = 0; i < dedupedSlots.length; i += 1) {
+      const s = dedupedSlots[i]!;
       await ctx.db.insert("availabilitySlots", {
         appId: `slot-${tutor.appId}-${now.toString(36)}-${i}`,
         tutorId: tutor.appId,
@@ -244,7 +262,7 @@ export const upsertTutorAvailabilitySlots = mutation({
 
     return {
       ok: true as const,
-      data: { count: args.slots.length },
+      data: { count: dedupedSlots.length },
     };
   },
 });
@@ -253,6 +271,7 @@ export const getTutorEarningsSummary = query({
   args: {
     sessionToken: v.optional(v.string()),
     actorUserId: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.union(
     v.object({
@@ -268,6 +287,7 @@ export const getTutorEarningsSummary = query({
     const actor = await resolveActorUser(ctx, {
       sessionToken: args.sessionToken,
       fallbackUserId: args.actorUserId,
+      nowMs: args.nowMs,
     });
     if (!actor) return null;
 
@@ -277,29 +297,38 @@ export const getTutorEarningsSummary = query({
       .first();
     if (!tutor) return null;
 
-    const bookings = await ctx.db
-      .query("bookings")
-      .withIndex("by_tutorId_and_startAt", (q) => q.eq("tutorId", tutor.appId))
-      .take(300);
+    const [heldRows, readyRows, payoutRows] = await Promise.all([
+      ctx.db
+        .query("bookings")
+        .withIndex("by_tutorId_and_escrowStatus", (q) =>
+          q.eq("tutorId", tutor.appId).eq("escrowStatus", "held"),
+        )
+        .take(500),
+      ctx.db
+        .query("bookings")
+        .withIndex("by_tutorId_and_escrowStatus", (q) =>
+          q.eq("tutorId", tutor.appId).eq("escrowStatus", "ready_for_payout"),
+        )
+        .take(500),
+      ctx.db
+        .query("payouts")
+        .withIndex("by_tutorId_and_createdAt", (q) => q.eq("tutorId", tutor.appId))
+        .order("desc")
+        .take(500),
+    ]);
 
-    let heldIdr = 0;
-    let readyForPayoutIdr = 0;
-    let paidOutIdr = 0;
-    let completedSessions = 0;
-
-    for (const b of bookings) {
-      if (b.status === "completed") completedSessions += 1;
-      if (b.escrowStatus === "held") heldIdr += b.price;
-      else if (b.escrowStatus === "ready_for_payout") readyForPayoutIdr += b.price;
-      else if (b.escrowStatus === "paid_out") paidOutIdr += b.price;
-    }
+    const heldIdr = heldRows.reduce((sum, b) => sum + b.price, 0);
+    const readyForPayoutIdr = readyRows.reduce((sum, b) => sum + b.price, 0);
+    const paidOutIdr = payoutRows
+      .filter((p) => p.status === "paid_out")
+      .reduce((sum, p) => sum + p.amount, 0);
 
     return {
       tutorId: tutor.appId,
       heldIdr,
       readyForPayoutIdr,
       paidOutIdr,
-      completedSessions,
+      completedSessions: tutor.completedSessions ?? 0,
     };
   },
 });
@@ -338,7 +367,7 @@ export const submitApplication = mutation({
     if (!user) {
       return {
         ok: false as const,
-        code: "USER_NOT_FOUND",
+        code: "UNAUTHORIZED",
         error: "Silakan login terlebih dahulu sebelum mendaftar jadi tutor.",
       };
     }
@@ -441,9 +470,7 @@ export const submitApplication = mutation({
       };
     }
 
-    const appId =
-      args.appId ??
-      `app-tutor-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const appId = args.appId ?? generateAppId("app-tutor", now);
 
     const existing = await ctx.db
       .query("tutorApplications")
@@ -562,12 +589,14 @@ export const listApplications = query({
   args: {
     userId: v.string(),
     sessionToken: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(tutorApplicationObjectValidator),
   handler: async (ctx, args) => {
     const actor = await resolveActorUser(ctx, {
       sessionToken: args.sessionToken,
       fallbackUserId: args.userId,
+      nowMs: args.nowMs,
     });
     if (!actor) return [];
 

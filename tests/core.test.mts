@@ -23,18 +23,44 @@ import {
 import { applyRemoteCollections, getDemoStateSnapshot } from "@/lib/mock/store";
 import { DELETE, GET, PATCH, POST } from "@/app/api/[...slug]/route";
 import {
+  escapeHtml,
   evaluateCancellationRefund,
   extractCohortYearFromNrp,
   extractNrpFromItsEmail,
+  isSafeHttpsUrl,
   sanitizeReturnPath,
   sha512Hex,
   validateDemoOtp,
   validateItsEmail,
+  validateMeetingLinkOrLocation,
   validateWhatsappNumber,
   verifyMidtransSignature,
 } from "@/lib/validators";
 import { computePilotMetrics } from "@/lib/metrics";
 import { POST as MIDTRANS_WEBHOOK_POST } from "@/app/api/midtrans/webhook/route";
+import { isDemoFallbackAllowed } from "@/convex/lib/auth";
+import { buildOtpEmailHtml } from "@/convex/notifications";
+import {
+  getMe,
+  getUserById,
+  revokeExpiredSession,
+  updateOnboardingProfile,
+  verifyEmailOtp,
+} from "@/convex/auth";
+import {
+  getBookingForMidtransInternal,
+  getCheckoutByBooking,
+  handleMidtransWebhookInternal,
+} from "@/convex/payments";
+import {
+  cancelSession,
+  confirmAndReviewSession,
+  getBookingById,
+  markTutorDone,
+  updateMeetingLink,
+} from "@/convex/bookings";
+import { createPayoutBatch, listReadyPayouts } from "@/convex/admin";
+import { upsertTutorAvailabilitySlots } from "@/convex/tutors";
 
 beforeEach(() => {
   resetDemoStore();
@@ -1029,10 +1055,882 @@ describe("Brief v2 backend logic: NRP cohort, Static QRIS, Midtrans SHA-512, ref
       assert.equal(res.status, 200);
       const json = (await res.json()) as { data: { mode: string; qrisImageUrl: string } };
       assert.equal(json.data.mode, "static_qris");
-      assert.equal(typeof json.data.qrisImageUrl, "string");
+      assert.equal(json.data.qrisImageUrl, "/qris-koleara.svg");
     } finally {
       if (prevConvexUrl === undefined) delete process.env.NEXT_PUBLIC_CONVEX_URL;
       else process.env.NEXT_PUBLIC_CONVEX_URL = prevConvexUrl;
+    }
+  });
+});
+
+type RowDoc = Record<string, unknown> & { _id: string; _creationTime: number };
+type RowPredicate = (row: RowDoc) => boolean;
+
+class MockIndexRangeBuilder {
+  predicates: RowPredicate[] = [];
+
+  eq(field: string, value: unknown): this {
+    this.predicates.push((row) => row[field] === value);
+    return this;
+  }
+
+  gt(field: string, value: number): this {
+    this.predicates.push((row) => Number(row[field]) > value);
+    return this;
+  }
+
+  gte(field: string, value: number): this {
+    this.predicates.push((row) => Number(row[field]) >= value);
+    return this;
+  }
+
+  lt(field: string, value: number): this {
+    this.predicates.push((row) => Number(row[field]) < value);
+    return this;
+  }
+
+  lte(field: string, value: number): this {
+    this.predicates.push((row) => Number(row[field]) <= value);
+    return this;
+  }
+}
+
+function createMockConvexCtx() {
+  let seq = 0;
+  const tables = new Map<string, RowDoc[]>();
+  const scheduledJobs: Array<{
+    id: string;
+    atMs?: number;
+    delayMs?: number;
+    args: Record<string, unknown>;
+    cancelled: boolean;
+  }> = [];
+
+  const ensureTable = (table: string): RowDoc[] => {
+    let list = tables.get(table);
+    if (!list) {
+      list = [];
+      tables.set(table, list);
+    }
+    return list;
+  };
+
+  const findById = (table: string | undefined, id: string): RowDoc | null => {
+    if (table) {
+      return ensureTable(table).find((r) => r._id === id) ?? null;
+    }
+    for (const rows of tables.values()) {
+      const found = rows.find((r) => r._id === id);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const db = {
+    async insert(table: string, doc: Record<string, unknown>): Promise<string> {
+      seq += 1;
+      const _id = `${table}:${seq}`;
+      const row: RowDoc = {
+        ...doc,
+        _id,
+        _creationTime: Date.now() + seq * 0.001,
+      };
+      ensureTable(table).push(row);
+      return _id;
+    },
+    async get(tableOrId: string, maybeId?: string): Promise<RowDoc | null> {
+      const row =
+        maybeId !== undefined
+          ? findById(tableOrId, maybeId)
+          : findById(undefined, tableOrId);
+      return row ? { ...row } : null;
+    },
+    async patch(
+      tableOrId: string,
+      idOrPatch: string | Record<string, unknown>,
+      maybePatch?: Record<string, unknown>
+    ): Promise<void> {
+      const target =
+        typeof idOrPatch === "string"
+          ? findById(tableOrId, idOrPatch)
+          : findById(undefined, tableOrId);
+      const patchObj =
+        typeof idOrPatch === "string" ? (maybePatch ?? {}) : idOrPatch;
+      if (!target) throw new Error("Document not found for patch");
+      for (const [key, val] of Object.entries(patchObj)) {
+        if (val === undefined) {
+          delete target[key];
+        } else {
+          target[key] = val;
+        }
+      }
+    },
+    async delete(tableOrId: string, maybeId?: string): Promise<void> {
+      const table = maybeId !== undefined ? tableOrId : tableOrId.split(":")[0]!;
+      const id = maybeId ?? tableOrId;
+      const rows = ensureTable(table);
+      const idx = rows.findIndex((r) => r._id === id);
+      if (idx >= 0) rows.splice(idx, 1);
+    },
+    system: {
+      async get(table: string, id: string): Promise<RowDoc | null> {
+        return findById(table, id);
+      },
+    },
+    query(table: string) {
+      let predicates: RowPredicate[] = [];
+      let sortField = "_creationTime";
+      let direction: "asc" | "desc" = "asc";
+
+      const evaluate = (): RowDoc[] => {
+        const filtered = ensureTable(table).filter((row) =>
+          predicates.every((fn) => fn(row))
+        );
+        return filtered
+          .slice()
+          .sort((a, b) => {
+            const av = Number(a[sortField] ?? a._creationTime);
+            const bv = Number(b[sortField] ?? b._creationTime);
+            return direction === "asc" ? av - bv : bv - av;
+          })
+          .map((row) => ({ ...row }));
+      };
+
+      const builder = {
+        withIndex(
+          indexName: string,
+          rangeFn?: (q: MockIndexRangeBuilder) => MockIndexRangeBuilder
+        ) {
+          if (indexName.endsWith("startAt")) sortField = "startAt";
+          else if (indexName.endsWith("createdAt")) sortField = "createdAt";
+          if (rangeFn) {
+            const rb = new MockIndexRangeBuilder();
+            rangeFn(rb);
+            predicates = rb.predicates;
+          }
+          return builder;
+        },
+        order(dir: "asc" | "desc") {
+          direction = dir;
+          return builder;
+        },
+        async first(): Promise<RowDoc | null> {
+          return evaluate()[0] ?? null;
+        },
+        async unique(): Promise<RowDoc | null> {
+          return evaluate()[0] ?? null;
+        },
+        async take(limit: number): Promise<RowDoc[]> {
+          return evaluate().slice(0, limit);
+        },
+        async collect(): Promise<RowDoc[]> {
+          return evaluate();
+        },
+      };
+
+      return builder;
+    },
+  };
+
+  const storage = {
+    async getUrl(storageId: string): Promise<string | null> {
+      const exists = findById("_storage", storageId);
+      return exists ? `https://convex-storage.test/${storageId}` : null;
+    },
+    async delete(storageId: string): Promise<void> {
+      await db.delete("_storage", storageId);
+    },
+    async generateUploadUrl(): Promise<string> {
+      return "https://convex-storage.test/upload";
+    },
+  };
+
+  const scheduler = {
+    async runAt(
+      atMs: number,
+      _fnRef: unknown,
+      args: Record<string, unknown>
+    ): Promise<string> {
+      seq += 1;
+      const id = `_scheduled_functions:${seq}`;
+      scheduledJobs.push({ id, atMs, args, cancelled: false });
+      return id;
+    },
+    async runAfter(
+      delayMs: number,
+      _fnRef: unknown,
+      args: Record<string, unknown>
+    ): Promise<string> {
+      seq += 1;
+      const id = `_scheduled_functions:${seq}`;
+      scheduledJobs.push({ id, delayMs, args, cancelled: false });
+      return id;
+    },
+    async cancel(jobId: string): Promise<void> {
+      const job = scheduledJobs.find((j) => j.id === jobId);
+      if (job) job.cancelled = true;
+    },
+  };
+
+  return { ctx: { db, storage, scheduler }, scheduledJobs };
+}
+
+function invokeConvex<Args, Result>(
+  fn: unknown,
+  ctx: unknown,
+  args: Args
+): Promise<Result> {
+  const registered = fn as {
+    _handler?: (c: unknown, a: Args) => Promise<Result>;
+    handler?: (c: unknown, a: Args) => Promise<Result>;
+  };
+  const impl = registered._handler ?? registered.handler;
+  if (!impl) {
+    throw new Error("Convex function handler not found");
+  }
+  return impl(ctx, args);
+}
+
+describe("Convex security hardening, session expiry, multi-session escrow, Midtrans conflict, and indexed payouts", () => {
+  it("escapes HTML in email templates, blocks unsafe meeting URLs, and drops dead 404 return paths", () => {
+    assert.equal(
+      escapeHtml('<script>alert("xss")</script>'),
+      "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;"
+    );
+
+    const otpMail = buildOtpEmailHtml({
+      code: "654321",
+      mode: "signup",
+      name: '<img src=x onerror="alert(1)">',
+    });
+    assert.equal(otpMail.html.includes("<img"), false);
+    assert.equal(otpMail.html.includes("&lt;img"), true);
+    assert.match(otpMail.subject, /\[KOLEARA\] ITS Verification OTP: 654321/);
+
+    assert.equal(isSafeHttpsUrl("https://meet.google.com/abc-defg-hij"), true);
+    assert.equal(isSafeHttpsUrl("javascript:alert(1)"), false);
+    assert.equal(isSafeHttpsUrl("http://insecure.example/room"), false);
+    assert.equal(isSafeHttpsUrl("Perpustakaan Pusat ITS Lt. 2"), false);
+
+    assert.equal(
+      validateMeetingLinkOrLocation("https://zoom.us/j/99887766").valid,
+      true
+    );
+    assert.equal(
+      validateMeetingLinkOrLocation("Perpustakaan Pusat ITS Lt. 2").valid,
+      true
+    );
+    assert.equal(
+      validateMeetingLinkOrLocation("javascript:alert(document.cookie)").valid,
+      false
+    );
+    assert.equal(
+      validateMeetingLinkOrLocation("data:text/html,<h1>phish</h1>").valid,
+      false
+    );
+    assert.equal(
+      validateMeetingLinkOrLocation("http://unencrypted.example/meet").valid,
+      false
+    );
+
+    assert.equal(sanitizeReturnPath("/profil"), "/cari");
+    assert.equal(sanitizeReturnPath("/kebijakan"), "/cari");
+    assert.equal(sanitizeReturnPath("/ajukan/bk-1"), "/cari");
+  });
+
+  it("fails closed on demo OTP, blocks admin demo OTP & NRP enumeration, and revokes expired sessions", async () => {
+    const prevAllowDemo = process.env.KOLEARA_ALLOW_DEMO_OTP;
+    const prevAdminKey = process.env.KOLEARA_ADMIN_KEY;
+    const prevConvexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
+    delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+    process.env.KOLEARA_ADMIN_KEY = "rahasia-admin-koleara";
+    process.env.NEXT_PUBLIC_CONVEX_URL = "http://127.0.0.1:1";
+
+    try {
+      assert.equal(isDemoFallbackAllowed(), false);
+
+      const { ctx, scheduledJobs } = createMockConvexCtx();
+      await ctx.db.insert("users", {
+        appId: "user-learner-demo",
+        email: "5025231001@student.its.ac.id",
+        name: "Bima Pratama",
+        role: "learner",
+        whatsapp: "6281234567890",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("users", {
+        appId: "user-admin-demo",
+        email: "5025201001@student.its.ac.id",
+        name: "Admin KOLEARA",
+        role: "admin",
+        isAdmin: true,
+        createdAt: 1_700_000_000_000,
+      });
+
+      // Forged actorUserId without sessionToken is rejected when fail-closed
+      const spoofedUpdate = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(updateOnboardingProfile, ctx, {
+        actorUserId: "user-learner-demo",
+        department: "Teknik Informatika",
+        preferredLanguage: "id",
+        whatsapp: "081234567890",
+      });
+      assert.equal(spoofedUpdate.ok, false);
+      assert.equal(spoofedUpdate.code, "UNAUTHORIZED");
+
+      // Unauthenticated user enumeration via getUserById & REST /api/users/:id blocked
+      const anonLookup = await invokeConvex<Record<string, unknown>, unknown>(
+        getUserById,
+        ctx,
+        { userId: "user-learner-demo" }
+      );
+      assert.equal(anonLookup, null);
+
+      const restAnonUser = await GET(
+        new Request("http://localhost:3000/api/users/user-learner-demo"),
+        { params: Promise.resolve({ slug: ["users", "user-learner-demo"] }) }
+      );
+      assert.equal(restAnonUser.status, 401);
+
+      // Enable demo OTP explicitly for non-prod test: admin still blocked when KOLEARA_ADMIN_KEY is set
+      process.env.KOLEARA_ALLOW_DEMO_OTP = "true";
+      const adminDemoAttempt = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(verifyEmailOtp, ctx, {
+        email: "5025201001@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      assert.equal(adminDemoAttempt.ok, false);
+      assert.equal(adminDemoAttempt.code, "FORBIDDEN");
+
+      // Learner login issues sessionToken and schedules revokeExpiredSession
+      const learnerLogin = await invokeConvex<
+        Record<string, unknown>,
+        {
+          ok: boolean;
+          data?: { sessionToken: string; expiresAt: number; user: { id: string } };
+        }
+      >(verifyEmailOtp, ctx, {
+        email: "5025231001@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      assert.equal(learnerLogin.ok, true);
+      const token = learnerLogin.data!.sessionToken;
+      const expiresAt = learnerLogin.data!.expiresAt;
+      assert.equal(scheduledJobs.length, 1);
+      assert.equal(scheduledJobs[0]?.atMs, expiresAt);
+
+      // Self lookup succeeds; cross-user lookup fails
+      const selfUser = await invokeConvex<
+        Record<string, unknown>,
+        { id: string } | null
+      >(getUserById, ctx, {
+        userId: "user-learner-demo",
+        sessionToken: token,
+      });
+      assert.equal(selfUser?.id, "user-learner-demo");
+
+      const otherUser = await invokeConvex<Record<string, unknown>, unknown>(
+        getUserById,
+        ctx,
+        {
+          userId: "user-admin-demo",
+          sessionToken: token,
+        }
+      );
+      assert.equal(otherUser, null);
+
+      // Scheduled revokeExpiredSession invalidates session even without nowMs
+      await invokeConvex(revokeExpiredSession, ctx, {
+        sessionId: scheduledJobs[0]!.args.sessionId,
+      });
+      const afterRevoke = await invokeConvex<Record<string, unknown>, unknown>(
+        getMe,
+        ctx,
+        { sessionToken: token }
+      );
+      assert.equal(afterRevoke, null);
+    } finally {
+      if (prevAllowDemo === undefined) delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+      else process.env.KOLEARA_ALLOW_DEMO_OTP = prevAllowDemo;
+      if (prevAdminKey === undefined) delete process.env.KOLEARA_ADMIN_KEY;
+      else process.env.KOLEARA_ADMIN_KEY = prevAdminKey;
+      if (prevConvexUrl === undefined) delete process.env.NEXT_PUBLIC_CONVEX_URL;
+      else process.env.NEXT_PUBLIC_CONVEX_URL = prevConvexUrl;
+    }
+  });
+
+  it("blocks unauthenticated PII/meetingLink/proofUrl leaks in getCheckoutByBooking and getBookingById", async () => {
+    const prevAllowDemo = process.env.KOLEARA_ALLOW_DEMO_OTP;
+    const prevAdminKey = process.env.KOLEARA_ADMIN_KEY;
+    delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+    process.env.KOLEARA_ADMIN_KEY = "rahasia-admin-koleara";
+
+    try {
+      const { ctx } = createMockConvexCtx();
+      const proofStorageId = await ctx.db.insert("_storage", { sha256: "abc" });
+      await ctx.db.insert("courses", {
+        appId: "course-kalkulus-1",
+        name: "Kalkulus 1",
+        code: "SM234101",
+        description: "Kalkulus dasar",
+        topics: ["Integral"],
+      });
+      await ctx.db.insert("users", {
+        appId: "user-learner-1",
+        email: "5025241001@student.its.ac.id",
+        name: "Mahasiswa Satu",
+        role: "learner",
+        whatsapp: "628111222333",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("users", {
+        appId: "user-intruder",
+        email: "5025241999@student.its.ac.id",
+        name: "Penyusup",
+        role: "learner",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("tutors", {
+        appId: "tutor-1",
+        userId: "user-tutor-1",
+        name: "Nadia Putri",
+        department: "Matematika",
+        cohort: 2023,
+        bio: "Asdos Kalkulus 1",
+        courseIds: ["course-kalkulus-1"],
+        topics: ["Integral"],
+        hourlyRate: 45000,
+        verified: true,
+        slots: ["Rabu 19:00 WIB"],
+      });
+      await ctx.db.insert("bookings", {
+        appId: "bk-secret-1",
+        conversationId: "conv-1",
+        learnerId: "user-learner-1",
+        tutorId: "tutor-1",
+        courseId: "course-kalkulus-1",
+        topic: "Integral Parsial",
+        startAt: Date.now() + 86_400_000,
+        durationMinutes: 60,
+        price: 45000,
+        meetingLink: "https://meet.google.com/secret-room",
+        status: "paid",
+        escrowStatus: "held",
+        createdAt: Date.now(),
+      });
+      await ctx.db.insert("payments", {
+        appId: "pay-bk-secret-1",
+        bookingId: "bk-secret-1",
+        amount: 45000,
+        status: "paid",
+        proofStorageId,
+      });
+
+      process.env.KOLEARA_ALLOW_DEMO_OTP = "true";
+      const learnerSession = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { sessionToken: string; expiresAt: number } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025241001@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      const intruderSession = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { sessionToken: string } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025241999@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+
+      // 1. Completely unauthenticated calls return null
+      assert.equal(
+        await invokeConvex(getCheckoutByBooking, ctx, {
+          bookingId: "bk-secret-1",
+        }),
+        null
+      );
+      assert.equal(
+        await invokeConvex(getBookingById, ctx, { bookingId: "bk-secret-1" }),
+        null
+      );
+
+      // 2. Authenticated non-participant gets null
+      assert.equal(
+        await invokeConvex(getCheckoutByBooking, ctx, {
+          bookingId: "bk-secret-1",
+          sessionToken: intruderSession.data!.sessionToken,
+        }),
+        null
+      );
+
+      // 3. Expired sessionToken via nowMs rejected in getBookingForMidtransInternal
+      assert.equal(
+        await invokeConvex(getBookingForMidtransInternal, ctx, {
+          bookingId: "bk-secret-1",
+          sessionToken: learnerSession.data!.sessionToken,
+          nowMs: learnerSession.data!.expiresAt + 1000,
+        }),
+        null
+      );
+
+      // 4. Participant learner & authorized admin receive checkout / booking details
+      const learnerCheckout = await invokeConvex<
+        Record<string, unknown>,
+        {
+          booking: { meetingLink?: string };
+          payment: { proofUrl?: string };
+          learner: { whatsapp?: string };
+        } | null
+      >(getCheckoutByBooking, ctx, {
+        bookingId: "bk-secret-1",
+        sessionToken: learnerSession.data!.sessionToken,
+      });
+      assert.equal(
+        learnerCheckout?.booking.meetingLink,
+        "https://meet.google.com/secret-room"
+      );
+      assert.match(learnerCheckout?.payment.proofUrl ?? "", /convex-storage\.test/);
+      assert.equal(learnerCheckout?.learner.whatsapp, "628111222333");
+
+      const adminBooking = await invokeConvex<
+        Record<string, unknown>,
+        { id: string; meetingLink?: string } | null
+      >(getBookingById, ctx, {
+        bookingId: "bk-secret-1",
+        adminKey: "rahasia-admin-koleara",
+      });
+      assert.equal(adminBooking?.id, "bk-secret-1");
+      assert.equal(
+        adminBooking?.meetingLink,
+        "https://meet.google.com/secret-room"
+      );
+    } finally {
+      if (prevAllowDemo === undefined) delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+      else process.env.KOLEARA_ALLOW_DEMO_OTP = prevAllowDemo;
+      if (prevAdminKey === undefined) delete process.env.KOLEARA_ADMIN_KEY;
+      else process.env.KOLEARA_ADMIN_KEY = prevAdminKey;
+    }
+  });
+
+  it("holds multi-session (4x) escrow until session 4 and guards late Midtrans conflicts & >200 historical payouts", async () => {
+    const prevAllowDemo = process.env.KOLEARA_ALLOW_DEMO_OTP;
+    const prevAdminKey = process.env.KOLEARA_ADMIN_KEY;
+    process.env.KOLEARA_ALLOW_DEMO_OTP = "true";
+    process.env.KOLEARA_ADMIN_KEY = "rahasia-admin-koleara";
+
+    try {
+      const { ctx } = createMockConvexCtx();
+      await ctx.db.insert("courses", {
+        appId: "course-fisika-1",
+        name: "Fisika Dasar 1",
+        code: "KF234101",
+        description: "Mekanika",
+        topics: ["Dinamika"],
+      });
+      await ctx.db.insert("users", {
+        appId: "user-learner-pkg",
+        email: "5025251001@student.its.ac.id",
+        name: "Mahasiswa Paket",
+        role: "learner",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("users", {
+        appId: "user-tutor-pkg",
+        email: "5025221001@student.its.ac.id",
+        name: "Raka Wijaya",
+        role: "tutor",
+        createdAt: 1_700_000_000_000,
+      });
+      const tutorDocId = await ctx.db.insert("tutors", {
+        appId: "tutor-pkg",
+        userId: "user-tutor-pkg",
+        name: "Raka Wijaya",
+        department: "Fisika",
+        cohort: 2022,
+        bio: "Asdos Fisika Dasar 1",
+        courseIds: ["course-fisika-1"],
+        topics: ["Dinamika"],
+        hourlyRate: 40000,
+        verified: true,
+        completedSessions: 0,
+        slots: ["Kamis 19:00 WIB"],
+      });
+
+      const learnerLogin = await invokeConvex<
+        Record<string, unknown>,
+        { data?: { sessionToken: string } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025251001@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      const tutorLogin = await invokeConvex<
+        Record<string, unknown>,
+        { data?: { sessionToken: string } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025221001@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+
+      const learnerToken = learnerLogin.data!.sessionToken;
+      const tutorToken = tutorLogin.data!.sessionToken;
+
+      // 1. Multi-session package (4 sessions = Rp160.000) stays held through sessions 1..3
+      const initialStartAt = Date.now() + 3 * 86_400_000;
+      await ctx.db.insert("bookings", {
+        appId: "bk-pkg-4",
+        conversationId: "conv-pkg",
+        learnerId: "user-learner-pkg",
+        tutorId: "tutor-pkg",
+        courseId: "course-fisika-1",
+        topic: "Hukum Newton",
+        startAt: initialStartAt,
+        durationMinutes: 60,
+        sessionCount: 4,
+        completedSessionsCount: 0,
+        price: 160000,
+        status: "paid",
+        escrowStatus: "held",
+        createdAt: Date.now(),
+      });
+
+      // Tutor meetingLink validation rejects javascript: & http:, accepts https:
+      const badLink = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(updateMeetingLink, ctx, {
+        bookingId: "bk-pkg-4",
+        meetingLink: "javascript:alert(1)",
+        sessionToken: tutorToken,
+      });
+      assert.equal(badLink.ok, false);
+      assert.equal(badLink.code, "INVALID_INPUT");
+
+      const okLink = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(updateMeetingLink, ctx, {
+        bookingId: "bk-pkg-4",
+        meetingLink: "https://meet.google.com/its-fisika-1",
+        sessionToken: tutorToken,
+      });
+      assert.equal(okLink.ok, true);
+
+      // Tutor availability validation rejects endTime <= startTime and deduplicates slots
+      const badSlot = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(upsertTutorAvailabilitySlots, ctx, {
+        sessionToken: tutorToken,
+        slots: [{ dayOfWeek: 4, startTime: "20:00", endTime: "19:00" }],
+      });
+      assert.equal(badSlot.ok, false);
+      assert.equal(badSlot.code, "INVALID_INPUT");
+
+      const dedupedSlot = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { count: number } }
+      >(upsertTutorAvailabilitySlots, ctx, {
+        sessionToken: tutorToken,
+        slots: [
+          { dayOfWeek: 4, startTime: "19:00", endTime: "20:00" },
+          { dayOfWeek: 4, startTime: "19:00", endTime: "21:00" },
+        ],
+      });
+      assert.equal(dedupedSlot.ok, true);
+      assert.equal(dedupedSlot.data?.count, 1);
+
+      for (let step = 1; step <= 3; step += 1) {
+        const marked = await invokeConvex<
+          Record<string, unknown>,
+          { ok: boolean }
+        >(markTutorDone, ctx, {
+          bookingId: "bk-pkg-4",
+          sessionToken: tutorToken,
+        });
+        assert.equal(marked.ok, true);
+
+        const confirmed = await invokeConvex<
+          Record<string, unknown>,
+          {
+            ok: boolean;
+            data?: {
+              booking: {
+                status: string;
+                escrowStatus?: string;
+                completedSessionsCount?: number;
+                startAt: number;
+              };
+            };
+          }
+        >(confirmAndReviewSession, ctx, {
+          bookingId: "bk-pkg-4",
+          clarityRating: 5,
+          pacingRating: 5,
+          reviewText: "Penjelasan sangat jelas.",
+          sessionToken: learnerToken,
+        });
+        assert.equal(confirmed.ok, true);
+        assert.equal(confirmed.data?.booking.status, "paid");
+        assert.equal(confirmed.data?.booking.escrowStatus, "held");
+        assert.equal(confirmed.data?.booking.completedSessionsCount, step);
+
+        if (step === 1) {
+          // Learner cannot self-cancel mid-package for an automatic full refund
+          const midCancel = await invokeConvex<
+            Record<string, unknown>,
+            { ok: boolean; code?: string }
+          >(cancelSession, ctx, {
+            bookingId: "bk-pkg-4",
+            sessionToken: learnerToken,
+          });
+          assert.equal(midCancel.ok, false);
+          assert.equal(midCancel.code, "INVALID_STATE");
+        }
+      }
+
+      // Session 4 completes the package and unlocks ready_for_payout
+      await invokeConvex(markTutorDone, ctx, {
+        bookingId: "bk-pkg-4",
+        sessionToken: tutorToken,
+      });
+      const fourthConfirm = await invokeConvex<
+        Record<string, unknown>,
+        {
+          ok: boolean;
+          data?: {
+            booking: {
+              status: string;
+              escrowStatus?: string;
+              completedSessionsCount?: number;
+            };
+          };
+        }
+      >(confirmAndReviewSession, ctx, {
+        bookingId: "bk-pkg-4",
+        clarityRating: 5,
+        pacingRating: 5,
+        sessionToken: learnerToken,
+      });
+      assert.equal(fourthConfirm.ok, true);
+      assert.equal(fourthConfirm.data?.booking.status, "completed");
+      assert.equal(fourthConfirm.data?.booking.escrowStatus, "ready_for_payout");
+      assert.equal(fourthConfirm.data?.booking.completedSessionsCount, 4);
+
+      const tutorDocAfter = await ctx.db.get("tutors", tutorDocId);
+      assert.equal(tutorDocAfter?.completedSessions, 4);
+
+      // 2. Late Midtrans settlement on conflicted slot marks refund_required instead of double-booking
+      const conflictSlotMs = Date.now() + 10 * 86_400_000;
+      await ctx.db.insert("bookings", {
+        appId: "bk-active-slot",
+        conversationId: "conv-pkg",
+        learnerId: "user-learner-pkg",
+        tutorId: "tutor-pkg",
+        courseId: "course-fisika-1",
+        topic: "Momentum",
+        startAt: conflictSlotMs,
+        durationMinutes: 60,
+        price: 40000,
+        status: "paid",
+        escrowStatus: "held",
+        createdAt: Date.now(),
+      });
+      const lateBookingDocId = await ctx.db.insert("bookings", {
+        appId: "bk-late-midtrans",
+        conversationId: "conv-pkg",
+        learnerId: "user-learner-pkg",
+        tutorId: "tutor-pkg",
+        courseId: "course-fisika-1",
+        topic: "Momentum",
+        startAt: conflictSlotMs,
+        durationMinutes: 60,
+        price: 40000,
+        status: "accepted",
+        escrowStatus: "none",
+        createdAt: Date.now(),
+      });
+      const latePaymentDocId = await ctx.db.insert("payments", {
+        appId: "pay-bk-late-midtrans",
+        bookingId: "bk-late-midtrans",
+        amount: 40000,
+        status: "unpaid",
+        paymentMethod: "midtrans",
+        midtransOrderId: "KLR-LATE-001",
+      });
+
+      const webhookOutcome = await invokeConvex<
+        Record<string, unknown>,
+        { handled: boolean; status: string }
+      >(handleMidtransWebhookInternal, ctx, {
+        orderId: "KLR-LATE-001",
+        transactionStatus: "settlement",
+        transactionId: "mid-tx-999",
+        paymentType: "qris",
+        grossAmount: 40000,
+      });
+      assert.equal(webhookOutcome.handled, true);
+      assert.equal(webhookOutcome.status, "refund_required");
+      assert.equal((await ctx.db.get("payments", latePaymentDocId))?.status, "refunded");
+      assert.equal((await ctx.db.get("bookings", lateBookingDocId))?.status, "cancelled");
+      assert.equal(
+        (await ctx.db.get("bookings", lateBookingDocId))?.escrowStatus,
+        "refunded"
+      );
+
+      // 3. >200 historical paid_out sessions do NOT truncate ready_for_payout in listReadyPayouts / createPayoutBatch
+      for (let i = 1; i <= 205; i += 1) {
+        await ctx.db.insert("bookings", {
+          appId: `bk-hist-${i}`,
+          conversationId: "conv-pkg",
+          learnerId: "user-learner-pkg",
+          tutorId: "tutor-pkg",
+          courseId: "course-fisika-1",
+          topic: `Arsip ${i}`,
+          startAt: 1_700_000_000_000 + i * 3_600_000,
+          durationMinutes: 60,
+          price: 40000,
+          status: "completed",
+          escrowStatus: "paid_out",
+          createdAt: 1_700_000_000_000 + i * 1_000,
+        });
+      }
+
+      const readyList = await invokeConvex<
+        Record<string, unknown>,
+        Array<{ tutorId: string; totalAmount: number; bookingIds: string[] }>
+      >(listReadyPayouts, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(readyList.length, 1);
+      assert.equal(readyList[0]?.tutorId, "tutor-pkg");
+      assert.equal(readyList[0]?.totalAmount, 160000);
+      assert.deepEqual(readyList[0]?.bookingIds, ["bk-pkg-4"]);
+
+      const payoutRes = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { amount: number; bookingIds: string[] } }
+      >(createPayoutBatch, ctx, {
+        tutorId: "tutor-pkg",
+        adminKey: "rahasia-admin-koleara",
+      });
+      assert.equal(payoutRes.ok, true);
+      assert.equal(payoutRes.data?.amount, 160000);
+      assert.deepEqual(payoutRes.data?.bookingIds, ["bk-pkg-4"]);
+    } finally {
+      if (prevAllowDemo === undefined) delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+      else process.env.KOLEARA_ALLOW_DEMO_OTP = prevAllowDemo;
+      if (prevAdminKey === undefined) delete process.env.KOLEARA_ADMIN_KEY;
+      else process.env.KOLEARA_ADMIN_KEY = prevAdminKey;
     }
   });
 });

@@ -1,88 +1,82 @@
-# KOLEARA — Prototipe Frontend Peer Tutoring ITS
+# KOLEARA — Peer Tutoring Marketplace for ITS Students
 
-Prototipe **frontend-only** low-fidelity (grayscale) untuk **KOLEARA**, marketplace peer tutoring mahasiswa ITS (cakupan MVP: **Kalkulus 1** dan **Fisika Dasar 1**).
-
-Seluruh alur berjalan lokal menggunakan data sintetik dan penyimpanan `localStorage` (`koleara-demo-v1`) tanpa backend, Convex, database, pengiriman OTP nyata, chat server real-time, maupun payment gateway.
+**KOLEARA** is a peer tutoring marketplace built for **Institut Teknologi Sepuluh Nopember (ITS)** students, starting with foundational courses (**Kalkulus 1**, **Fisika Dasar 1**, and core TPB subjects). It connects verified ITS tutors with fellow students through structured session requests, real-time chat, QRIS / Midtrans escrow checkout, multi-session packages, and admin payout reconciliation.
 
 ---
 
-## Cara Menjalankan
+## Tech Stack
 
-Proyek ini menggunakan **pnpm** dan **Next.js App Router**:
+- **Frontend**: Next.js 16 (App Router, `cacheComponents: true`, Turbopack), React 19, TypeScript, Tailwind CSS 4
+- **Backend & Real-Time Database**: Convex (`convex/`) — reactive queries, mutations, scheduled session/SLA jobs, file storage, and transactional emails via Resend
+- **Payments & Escrow**: Static QRIS proof upload + Midtrans Core API QRIS webhook (`SHA-512` signature verification) with 0% commission pilot escrow
+- **Package Manager**: `pnpm`
+
+---
+
+## Local Development
 
 ```bash
-pnpm install --frozen-lockfile
+pnpm install
 pnpm dev
 ```
 
-Buka [http://localhost:3000](http://localhost:3000).
-
-Perintah verifikasi:
+In a second terminal, connect your Convex dev deployment:
 
 ```bash
-node --import ./tests/register-alias.mjs --test tests/core.test.mts
-pnpm lint
-pnpm exec tsc --noEmit
-pnpm build
+pnpm exec convex dev
 ```
 
----
+For local/demo testing without Resend email delivery, explicitly enable demo OTP fallback (`123456`) on your Convex dev deployment (disabled by default for security):
 
-## Peta Rute
+```bash
+pnpm exec convex env set KOLEARA_ALLOW_DEMO_OTP true
+```
 
-| Rute | Fungsi |
-|---|---|
-| `/` | Landing page dengan CTA `Cari Tutor`, `Jadi Tutor`, dan ringkasan mata kuliah |
-| `/signup`, `/login` | Validasi email ITS (`/^\d{10}@student\.its\.ac\.id$/`), OTP demo `123456`, dan sesi demo |
-| `/cari` | Pencarian & filter tutor (kata kunci, mata kuliah, topik, anggaran, jadwal) + skor kecocokan lokal |
-| `/tutor/[id]` | Profil detail tutor, jadwal ketersediaan, dan tombol `Hubungi Tutor` |
-| `/chat`, `/chat/[id]` | Daftar percakapan, bubble pesan, panel ganti peran demo, kartu tawaran sesi & terima/tolak |
-| `/pembayaran/[id]` | Ringkasan booking, placeholder non-payable `QRIS DEMO — JANGAN TRANSFER`, bukti demo, simulasi verifikasi admin, dan modal sukses |
-| `/jadi-tutor` | Formulir pengajuan tutor singkat (tersimpan dengan status `pending`, tidak self-verify) |
+Open [http://localhost:3000](http://localhost:3000).
 
 ---
 
-## Akun Demo Sintetik
+## Environment Variables
 
-Gunakan kode OTP demo **`123456`** untuk semua proses masuk/daftar demo. Tidak ada email yang dikirim dan tidak ada password yang disimpan.
+Configure Next.js variables in `.env.local` and backend secrets via `pnpm exec convex env set <KEY> <VALUE>`:
 
-| Peran | Nama | Email ITS Sintetik |
+| Variable | Scope | Description |
 |---|---|---|
-| Mahasiswa (Default) | Bima Pratama | `0000000001@student.its.ac.id` |
-| Tutor — Kalkulus 1 | Nadia Putri | `0000000101@student.its.ac.id` |
-| Tutor — Fisika Dasar 1 | Raka Wijaya | `0000000102@student.its.ac.id` |
-| Tutor — Kalkulus 1 & Fisika Dasar 1 | Salsa Rahmadhani | `0000000103@student.its.ac.id` |
-| Tutor — Fisika Dasar 1 & Kalkulus 1 | Dimas Santoso | `0000000104@student.its.ac.id` |
-| Tutor — Kalkulus 1 | Alya Kusuma | `0000000105@student.its.ac.id` |
-
-Anda juga dapat mendaftar akun mahasiswa demo baru di `/signup` menggunakan format 10 digit NRP + `@student.its.ac.id` (misalnya `0000000099@student.its.ac.id`).
-
----
-
-## Panduan Uji Coba (Walkthrough)
-
-1. Buka `/` lalu klik **Cari Tutor**; ketik `Integral` dan pilih batas anggaran (misalnya `≤ Rp45rb` atau `50000`).
-2. Buka salah satu profil tutor (`/tutor/tutor-nadia`), klik **Hubungi Tutor**, daftar di `/signup` dengan email ITS sintetik dan OTP demo `123456` (Anda kembali ke `/tutor/tutor-nadia`), lalu klik **Hubungi Tutor** untuk membuka ruang chat.
-3. Kirim pesan teks dari sisi mahasiswa. Gunakan tombol **Beralih ke Tutor (...)** di header chat, kirim balasan, lalu klik **+ Buat Tawaran Sesi** dan kirim tawaran jadwal mendatang (WIB).
-4. Klik **Beralih ke Mahasiswa (...)**, klik **Terima Tawaran**, lalu klik **Lanjut ke Pembayaran** dan pastikan nominal cocok dengan tawaran.
-5. Di `/pembayaran/[id]`, klik **Bayar** untuk melihat placeholder **QRIS DEMO — JANGAN TRANSFER**, masukkan/pilih nama file bukti demo, lalu klik **Kirim Bukti Pembayaran (Demo)** (status berubah ke `pending_verification`, belum lunas).
-6. Klik **Simulasikan verifikasi admin** (atau uji **Simulasikan verifikasi ditolak** terlebih dahulu untuk menguji alur coba ulang). Saat disetujui, modal sukses muncul; klik **Kembali ke Chat** lalu muat ulang browser — status pembayaran tetap `paid`.
-7. Klik **Jadi Tutor** di header, lengkapi formulir, kirim pengajuan, dan pastikan statusnya **Menunggu Verifikasi (Pending)** serta tidak otomatis muncul di `/cari`.
-8. Klik **Reset Demo** di banner atas untuk mengembalikan seluruh data ke kondisi awal.
+| `NEXT_PUBLIC_CONVEX_URL` | Next.js + Server | Convex deployment URL (`https://<deployment>.convex.cloud`) |
+| `KOLEARA_ADMIN_KEY` | Next.js + Convex | Shared admin secret (`x-admin-key` header / `/admin` console) |
+| `RESEND_API_KEY` | Convex | Resend API key for ITS student OTP & transactional emails |
+| `RESEND_FROM_EMAIL` | Convex | Verified sender address (e.g. `KOLEARA <noreply@yourdomain.com>`) |
+| `KOLEARA_ALLOW_DEMO_OTP` | Convex | Optional (`true` / `false`, default `false`). Enables `123456` demo OTP & local fallback only for non-production demos |
+| `MIDTRANS_SERVER_KEY` | Next.js + Convex | Optional Midtrans Server Key for automated QRIS generation & webhook verification |
+| `MIDTRANS_IS_PRODUCTION` | Convex | `true` for production Midtrans API, `false` for sandbox |
+| `KOLEARA_STATIC_QRIS_URL` | Convex | Optional custom static QRIS image URL (defaults to `/qris-koleara.svg`) |
 
 ---
 
-## Reset Data Demo
+## Route Map
 
-- Klik tombol **Reset Demo** → **Ya, Reset** pada banner `Mode Demo — Frontend Prototype` di bagian atas halaman.
-- Aksi ini hanya menghapus kunci `localStorage` milik aplikasi (`koleara-demo-v1`) dan memuat ulang data seed awal.
+| Route | Purpose |
+|---|---|
+| `/` | Landing page, course highlights, and marketplace entry points |
+| `/cari` | Verified tutor search & deterministic matching (course, topic, budget, schedule, language, mode) |
+| `/tutor/[id]` | Tutor profile, availability matrix, reviews, session request modal, and direct booking |
+| `/login`, `/signup` | ITS student email (`10-digit NRP@student.its.ac.id`) + 6-digit OTP authentication |
+| `/onboarding` | Student NRP cohort & WhatsApp setup |
+| `/chat`, `/chat/[id]` | Real-time learner–tutor chat & session offers |
+| `/sesi`, `/sesi/[id]` | Session lifecycle, meeting link/campus location, multi-session progress, 12h cancellation policy, disputes, and post-session reviews |
+| `/pembayaran/[id]` | QRIS / Midtrans checkout, payment proof upload, and escrow status |
+| `/jadi-tutor` | Tutor verification application with transcript/KHS upload |
+| `/dashboard-tutor` | Tutor request inbox, availability editor, payout bank/e-wallet settings, and earnings summary |
+| `/admin` | Admin operations console: tutor verification, QRIS payment approval, dispute resolution, payout batches, and pilot metrics |
+| `/api-docs` | Interactive OpenAPI documentation for `/api/*` REST endpoints |
 
 ---
 
-## Batasan Prototipe (Di Luar Cakupan)
+## Verification Commands
 
-- **Tidak ada backend / Convex / database / API route**: seluruh state disimpan di memori & `localStorage` browser lokal (sinkronisasi antar tab hanya pada browser/origin yang sama via `storage` event & `BroadcastChannel`).
-- **Autentikasi simulasi**: validasi regex email ITS dan OTP `123456` hanya simulasi UX; tidak membuktikan keanggotaan ITS atau kepemilikan email.
-- **Pembayaran simulasi**: placeholder QRIS sengaja tidak dapat dipindai (`QRIS DEMO — JANGAN TRANSFER`), tidak ada payment gateway, dan file bukti tidak pernah diunggah atau disimpan byte-nya (hanya nama file).
-- **Heuristik pencocokan lokal**: skor kecocokan pada `/cari` dihitung secara deterministik dari kecocokan topik, badge/rating contoh, anggaran, dan jadwal — bukan AI.
-- **UI Grayscale sementara**: komponen dan token warna dibuat netral (`app/globals.css`, `components/ui/`) agar mudah disesuaikan saat desain Figma final tersedia.
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+```

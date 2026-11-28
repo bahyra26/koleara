@@ -137,17 +137,23 @@ function AuthFormContent({
       <div className="mx-auto max-w-md space-y-4 py-4">
         <Card className="space-y-4 rounded-[24px] border-[#CBD6DE] p-6">
           <div className="space-y-1">
-            <Badge variant="outline">Sesi ITS Aktif</Badge>
+            <Badge variant="outline">Active ITS Session</Badge>
             <h1 className="text-xl font-semibold text-[#263238]">
-              Masuk sebagai {user.name}
+              Signed in as {user.name}
             </h1>
             <p className="text-sm text-[#5B686D]">
-              {user.email} ({user.role === "admin" ? "Admin" : user.role === "tutor" ? "Tutor ITS" : "Mahasiswa ITS"})
+              {user.email} (
+              {user.role === "admin"
+                ? "Admin"
+                : user.role === "tutor"
+                  ? "ITS Tutor"
+                  : "ITS Student"}
+              )
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => router.push(returnPath)}>
-              Lanjutkan ({returnPath})
+              Continue ({returnPath})
             </Button>
             <Button
               variant="outline"
@@ -155,7 +161,7 @@ function AuthFormContent({
                 await logout();
               }}
             >
-              Keluar
+              Sign Out
             </Button>
           </div>
         </Card>
@@ -167,16 +173,16 @@ function AuthFormContent({
     <div className="mx-auto max-w-md space-y-4 py-4">
       <Card className="space-y-5 rounded-[24px] border-[#CBD6DE] p-6">
         <div className="space-y-1">
-          <Badge variant="outline">Verifikasi Mahasiswa ITS</Badge>
+          <Badge variant="outline">ITS Student Verification</Badge>
           <h1 className="text-xl font-semibold text-[#263238]">
             {mode === "login"
-              ? "Masuk ke KOLEARA"
-              : "Daftar Akun Mahasiswa ITS"}
+              ? "Sign in to KOLEARA"
+              : "Create ITS Student Account"}
           </h1>
           <p className="text-sm text-[#5B686D]">
             {mode === "login"
-              ? "Masukkan email mahasiswa ITS Anda untuk menerima kode OTP 6 digit."
-              : "Gunakan email resmi 10 digit NRP @student.its.ac.id untuk verifikasi otomatis."}
+              ? "Enter your ITS student email to receive a 6-digit OTP code."
+              : "Use your official 10-digit NRP @student.its.ac.id email to verify your student status."}
           </p>
         </div>
 
@@ -185,10 +191,10 @@ function AuthFormContent({
             {mode === "signup" ? (
               <Input
                 id={`auth-${mode}-name`}
-                label="Nama Lengkap"
+                label="Full Name"
                 type="text"
                 autoComplete="name"
-                placeholder="Contoh: Ardi Pratama"
+                placeholder="e.g. Bima Pratama"
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value);
@@ -196,7 +202,7 @@ function AuthFormContent({
                 }}
                 error={
                   name.length > 0 && !nameValid
-                    ? `Nama lengkap wajib 2–${MAX_NAME_LENGTH} karakter.`
+                    ? `Full name must be 2–${MAX_NAME_LENGTH} characters.`
                     : undefined
                 }
                 required
@@ -205,7 +211,7 @@ function AuthFormContent({
 
             <Input
               id={`auth-${mode}-email`}
-              label="Email Mahasiswa ITS"
+              label="ITS Student Email"
               type="email"
               inputMode="email"
               autoComplete="email"
@@ -218,7 +224,7 @@ function AuthFormContent({
                 setErrorCode(null);
               }}
               onBlur={() => setEmailTouched(true)}
-              helperText="Format wajib: 10 digit NRP + @student.its.ac.id."
+              helperText="Required format: 10-digit NRP + @student.its.ac.id."
               error={
                 emailTouched && !emailValidation.valid
                   ? emailValidation.error
@@ -236,7 +242,7 @@ function AuthFormContent({
                       href={signupWithEmailHref}
                       className="font-semibold underline underline-offset-4"
                     >
-                      Daftar dengan email ini
+                      Sign up with this email
                     </Link>
                   </p>
                 ) : null}
@@ -248,7 +254,7 @@ function AuthFormContent({
                       )}${rawNext ? `&next=${encodeURIComponent(returnPath)}` : ""}`}
                       className="font-semibold underline underline-offset-4"
                     >
-                      Ke halaman Login
+                      Go to Sign In
                     </Link>
                   </p>
                 ) : null}
@@ -256,25 +262,24 @@ function AuthFormContent({
             ) : null}
 
             <Button type="submit" fullWidth disabled={!canRequestOtp}>
-              {submitting ? "Mengirim Kode OTP..." : "Kirim Kode OTP"}
+              {submitting ? "Sending OTP Code..." : "Send OTP Code"}
             </Button>
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
             {deliveryMode === "resend" ? (
-              <Notice title="Kode OTP Terkirim ke Email ITS">
+              <Notice title="OTP Code Sent to ITS Email">
                 <p>
-                  Kami telah mengirim kode 6 digit ke{" "}
+                  We sent a 6-digit code to{" "}
                   <strong className="break-all">{normalizedEmail}</strong>.
-                  Periksa <strong>Inbox</strong> atau folder{" "}
-                  <strong>Junk</strong> di Outlook ITS Anda (berlaku 10 menit).
+                  Check your <strong>Inbox</strong> or <strong>Junk</strong>{" "}
+                  folder in ITS Outlook (valid for 10 minutes).
                 </p>
               </Notice>
             ) : (
-              <Notice title="Kode OTP Verifikasi (Mode Pengembangan)" tone="emphasis">
+              <Notice title="Verification OTP (Development Mode)" tone="emphasis">
                 <p>
-                  Server email Resend belum dikonfigurasi pada environment ini.
-                  Gunakan kode OTP berikut untuk{" "}
+                  Development OTP fallback is enabled for{" "}
                   <strong className="break-all">{normalizedEmail}</strong>:
                 </p>
                 {devOtpHint ? (
@@ -287,12 +292,12 @@ function AuthFormContent({
 
             <Input
               id={`auth-${mode}-otp`}
-              label="Masukkan Kode OTP 6 Digit"
+              label="Enter 6-Digit OTP Code"
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
-              placeholder="6 digit angka"
+              placeholder="6-digit code"
               value={otp}
               onChange={(e) => {
                 setOtp(e.target.value.replace(/[^\d]/g, ""));
@@ -313,7 +318,7 @@ function AuthFormContent({
                 fullWidth
                 disabled={otp.trim().length !== 6 || submitting}
               >
-                {submitting ? "Memverifikasi..." : "Verifikasi & Masuk"}
+                {submitting ? "Verifying..." : "Verify & Sign In"}
               </Button>
               <Button
                 type="button"
@@ -325,7 +330,7 @@ function AuthFormContent({
                   setFormError(null);
                 }}
               >
-                Ganti Email
+                Change Email
               </Button>
             </div>
           </form>
@@ -334,22 +339,22 @@ function AuthFormContent({
         <div className="border-t border-neutral-200 pt-4 text-sm text-[#5B686D]">
           {mode === "login" ? (
             <p>
-              Belum punya akun KOLEARA?{" "}
+              New to KOLEARA?{" "}
               <Link
                 href={`/signup${queryWithNext}`}
                 className="font-semibold text-[#3979A5] underline underline-offset-4"
               >
-                Daftar Sekarang
+                Sign Up
               </Link>
             </p>
           ) : (
             <p>
-              Sudah punya akun?{" "}
+              Already have an account?{" "}
               <Link
                 href={`/login${queryWithNext}`}
                 className="font-semibold text-[#3979A5] underline underline-offset-4"
               >
-                Masuk
+                Sign In
               </Link>
             </p>
           )}

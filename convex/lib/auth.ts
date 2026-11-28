@@ -5,20 +5,35 @@ import { constantTimeStringEqual, sha256Hex } from "../../lib/validators";
 export const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const OTP_COOLDOWN_MS = 60 * 1000; // 60 seconds
 export const OTP_MAX_ATTEMPTS = 5;
+export const OTP_GLOBAL_MAX_PER_MINUTE = 30;
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+/**
+ * Fail-closed: demo OTP / fallback actorUserId is ONLY enabled when
+ * KOLEARA_ALLOW_DEMO_OTP is explicitly set to "true".
+ */
 export function isDemoFallbackAllowed(): boolean {
-  return env.KOLEARA_ALLOW_DEMO_OTP?.trim().toLowerCase() !== "false";
+  return env.KOLEARA_ALLOW_DEMO_OTP?.trim().toLowerCase() === "true";
 }
 
 export function generateNumericOtp(digits = 6): string {
-  const bytes = new Uint8Array(digits);
-  crypto.getRandomValues(bytes);
   let out = "";
-  for (let i = 0; i < digits; i += 1) {
-    out += String(bytes[i]! % 10);
+  const buf = new Uint8Array(digits * 2);
+  while (out.length < digits) {
+    crypto.getRandomValues(buf);
+    for (let i = 0; i < buf.length && out.length < digits; i += 1) {
+      const byte = buf[i]!;
+      if (byte < 250) {
+        out += String(byte % 10);
+      }
+    }
   }
   return out;
+}
+
+export function generateAppId(prefix: string, nowMs = Date.now()): string {
+  const rand = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+  return `${prefix}-${nowMs.toString(36)}-${rand}`;
 }
 
 export function generateOpaqueSessionToken(): string {

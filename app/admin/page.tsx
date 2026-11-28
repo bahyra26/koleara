@@ -285,7 +285,7 @@ export default function AdminConsolePage() {
   };
 
   const activeQrisSrc =
-    uploadedQrisPreview ?? paymentConfig?.qrisImageUrl ?? "/qris-koleara.png";
+    uploadedQrisPreview ?? paymentConfig?.qrisImageUrl ?? "/qris-koleara.svg";
 
   return (
     <section className="space-y-6 pb-12 pt-2">

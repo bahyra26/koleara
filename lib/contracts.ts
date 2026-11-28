@@ -149,6 +149,7 @@ export type Booking = {
   startAt: number;
   durationMinutes: 60;
   sessionCount?: 1 | 4;
+  completedSessionsCount?: number;
   price: number;
   meetingMode?: MeetingMode;
   brief?: string;

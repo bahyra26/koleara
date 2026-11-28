@@ -162,7 +162,7 @@ export function Header() {
             <Link
               href="/onboarding"
               className="max-w-[140px] truncate text-[14px] font-medium text-[#5B686D] hover:text-[#3979A5]"
-              title="Edit profil"
+              title="Edit profile"
             >
               {user.name}
             </Link>
@@ -270,7 +270,7 @@ export function Header() {
                     onClick={() => setMenuOpenPath(null)}
                     className="inline-flex min-h-11 items-center rounded-xl px-3 text-[15px] font-medium text-[#5B686D]"
                   >
-                    Edit Profil ITS
+                    Edit ITS Profile
                   </Link>
                   <button
                     type="button"

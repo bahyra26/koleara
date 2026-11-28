@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import { sessionReviewObjectValidator } from "./validators";
 
 export const listTutorReviews = query({
   args: {
@@ -39,7 +38,7 @@ export const listTutorReviews = query({
     const nameById = new Map<string, string>();
     for (const doc of learnerDocs) {
       if (!doc) continue;
-      const firstName = doc.name.trim().split(/\s+/)[0] ?? "Mahasiswa ITS";
+      const firstName = doc.name.trim().split(/\s+/)[0] ?? "ITS Student";
       nameById.set(doc.appId, firstName);
     }
 
@@ -47,33 +46,11 @@ export const listTutorReviews = query({
       id: row.appId,
       bookingId: row.bookingId,
       tutorId: row.tutorId,
-      learnerDisplayName: nameById.get(row.learnerId) ?? "Mahasiswa ITS",
+      learnerDisplayName: nameById.get(row.learnerId) ?? "ITS Student",
       clarityRating: row.clarityRating,
       pacingRating: row.pacingRating,
       reviewText: row.reviewText,
       createdAt: row.createdAt,
     }));
-  },
-});
-
-export const getReviewByBooking = query({
-  args: { bookingId: v.string() },
-  returns: v.union(sessionReviewObjectValidator, v.null()),
-  handler: async (ctx, args) => {
-    const row = await ctx.db
-      .query("sessionReviews")
-      .withIndex("by_bookingId", (q) => q.eq("bookingId", args.bookingId))
-      .first();
-    if (!row) return null;
-    return {
-      id: row.appId,
-      bookingId: row.bookingId,
-      learnerId: row.learnerId,
-      tutorId: row.tutorId,
-      clarityRating: row.clarityRating,
-      pacingRating: row.pacingRating,
-      reviewText: row.reviewText,
-      createdAt: row.createdAt,
-    };
   },
 });

@@ -61,6 +61,7 @@ export const createSnapTransaction = action({
       bookingId: args.bookingId,
       sessionToken: args.sessionToken,
       actorUserId: args.actorUserId,
+      nowMs: Date.now(),
     });
 
     if (!info) {

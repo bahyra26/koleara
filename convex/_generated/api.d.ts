@@ -21,7 +21,6 @@ import type * as notifications from "../notifications.js";
 import type * as payments from "../payments.js";
 import type * as reviews from "../reviews.js";
 import type * as seed from "../seed.js";
-import type * as state from "../state.js";
 import type * as storage from "../storage.js";
 import type * as tutors from "../tutors.js";
 import type * as validators from "../validators.js";
@@ -46,7 +45,6 @@ declare const fullApi: ApiFromModules<{
   payments: typeof payments;
   reviews: typeof reviews;
   seed: typeof seed;
-  state: typeof state;
   storage: typeof storage;
   tutors: typeof tutors;
   validators: typeof validators;

@@ -245,6 +245,7 @@ export default defineSchema({
     startAt: v.number(),
     durationMinutes: v.literal(60),
     sessionCount: v.optional(v.union(v.literal(1), v.literal(4))),
+    completedSessionsCount: v.optional(v.number()),
     price: v.number(),
     meetingMode: v.optional(meetingModeValidator),
     brief: v.optional(v.string()),
@@ -270,8 +271,10 @@ export default defineSchema({
     .index("by_conversationId", ["conversationId"])
     .index("by_tutorId_and_startAt", ["tutorId", "startAt"])
     .index("by_tutorId_and_status", ["tutorId", "status"])
+    .index("by_tutorId_and_escrowStatus", ["tutorId", "escrowStatus"])
     .index("by_learnerId_and_createdAt", ["learnerId", "createdAt"])
-    .index("by_status_and_createdAt", ["status", "createdAt"]),
+    .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_escrowStatus", ["escrowStatus"]),
 
   payments: defineTable({
     appId: v.string(),

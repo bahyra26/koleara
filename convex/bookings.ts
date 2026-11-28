@@ -9,6 +9,7 @@ import {
 } from "./_generated/server";
 import {
   canRevealSensitiveContact,
+  generateAppId,
   isAdminRequestAuthorized,
   mapTutorDoc,
   mapUserDoc,
@@ -21,6 +22,7 @@ import {
 import {
   bookingObjectValidator,
   courseObjectValidator,
+  escapeHtml,
   evaluateCancellationRefund,
   isValidAppId,
   MAX_BRIEF_LENGTH,
@@ -31,11 +33,14 @@ import {
   sessionReviewObjectValidator,
   tutorObjectValidator,
   userObjectValidator,
+  validateMeetingLinkOrLocation,
 } from "./validators";
 import {
   AUTO_COMPLETE_AFTER_TUTOR_DONE_MS,
   computePaymentDeadline,
 } from "../lib/validators";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const ACTIVE_LOCK_STATUSES = new Set([
   "accepted",
@@ -61,6 +66,7 @@ function mapBookingDoc(
     startAt: row.startAt,
     durationMinutes: row.durationMinutes,
     sessionCount: row.sessionCount,
+    completedSessionsCount: row.completedSessionsCount,
     price: row.price,
     meetingMode: row.meetingMode,
     brief: row.brief,
@@ -84,7 +90,12 @@ function mapBookingDoc(
 
 async function hasTutorScheduleConflict(
   ctx: MutationCtx,
-  params: { tutorId: string; startAt: number; durationMinutes: number; excludeBookingAppId?: string },
+  params: {
+    tutorId: string;
+    startAt: number;
+    durationMinutes: number;
+    excludeBookingAppId?: string;
+  },
 ): Promise<boolean> {
   const newStart = params.startAt;
   const newEnd = params.startAt + params.durationMinutes * 60_000;
@@ -110,12 +121,48 @@ async function hasTutorScheduleConflict(
   });
 }
 
+async function advanceSessionProgress(
+  ctx: MutationCtx,
+  booking: Doc<"bookings">,
+  now: number,
+): Promise<{ newlyCompletedUnit: boolean }> {
+  if (booking.status === "completed") {
+    return { newlyCompletedUnit: false };
+  }
+
+  const totalSessions = booking.sessionCount ?? 1;
+  const nextDone = Math.min(totalSessions, (booking.completedSessionsCount ?? 0) + 1);
+
+  if (nextDone < totalSessions) {
+    await ctx.db.patch("bookings", booking._id, {
+      status: "paid",
+      startAt: booking.startAt + WEEK_MS,
+      completedSessionsCount: nextDone,
+      tutorMarkedDoneAt: undefined,
+      autoCompleteJobId: undefined,
+      escrowStatus: booking.escrowStatus === "paid_out" ? "paid_out" : "held",
+    });
+  } else {
+    await ctx.db.patch("bookings", booking._id, {
+      status: "completed",
+      completedSessionsCount: totalSessions,
+      completedAt: booking.completedAt ?? now,
+      autoCompleteJobId: undefined,
+      escrowStatus:
+        booking.escrowStatus === "paid_out" ? "paid_out" : "ready_for_payout",
+    });
+  }
+
+  return { newlyCompletedUnit: true };
+}
+
 export const getBookingById = query({
   args: {
     bookingId: v.string(),
     userId: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.union(bookingObjectValidator, v.null()),
   handler: async (ctx, args) => {
@@ -125,33 +172,33 @@ export const getBookingById = query({
       .first();
     if (!row) return null;
 
-    const admin = await isAdminRequestAuthorized(ctx, {
-      sessionToken: args.sessionToken,
-      adminKey: args.adminKey,
-    });
+    const [admin, actor] = await Promise.all([
+      isAdminRequestAuthorized(ctx, {
+        sessionToken: args.sessionToken,
+        adminKey: args.adminKey,
+        nowMs: args.nowMs,
+      }),
+      resolveActorUser(ctx, {
+        sessionToken: args.sessionToken,
+        fallbackUserId: args.userId,
+        nowMs: args.nowMs,
+      }),
+    ]);
 
     if (admin.authorized) {
       return mapBookingDoc(row, { revealMeetingLink: true });
     }
 
-    const actor = await resolveActorUser(ctx, {
-      sessionToken: args.sessionToken,
-      fallbackUserId: args.userId,
-    });
-
-    if (args.sessionToken !== undefined || args.userId !== undefined) {
-      if (!actor) return null;
-      if (row.learnerId !== actor.appId) {
-        const tutor = await ctx.db
-          .query("tutors")
-          .withIndex("by_appId", (q) => q.eq("appId", row.tutorId))
-          .first();
-        if (tutor?.userId !== actor.appId) return null;
-      }
-      return mapBookingDoc(row, { revealMeetingLink: true });
+    if (!actor) return null;
+    if (row.learnerId !== actor.appId) {
+      const tutor = await ctx.db
+        .query("tutors")
+        .withIndex("by_appId", (q) => q.eq("appId", row.tutorId))
+        .first();
+      if (tutor?.userId !== actor.appId) return null;
     }
 
-    return mapBookingDoc(row, { revealMeetingLink: false });
+    return mapBookingDoc(row, { revealMeetingLink: true });
   },
 });
 
@@ -161,6 +208,7 @@ export const getSessionDetail = query({
     sessionToken: v.optional(v.string()),
     userId: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.union(
     v.object({
@@ -182,39 +230,41 @@ export const getSessionDetail = query({
       .first();
     if (!booking) return null;
 
-    const [tutor, learner, course, paymentRow, reviewRow] = await Promise.all([
-      ctx.db
-        .query("tutors")
-        .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
-        .first(),
-      ctx.db
-        .query("users")
-        .withIndex("by_appId", (q) => q.eq("appId", booking.learnerId))
-        .first(),
-      ctx.db
-        .query("courses")
-        .withIndex("by_appId", (q) => q.eq("appId", booking.courseId))
-        .first(),
-      ctx.db
-        .query("payments")
-        .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
-        .first(),
-      ctx.db
-        .query("sessionReviews")
-        .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
-        .first(),
-    ]);
+    const [tutor, learner, course, paymentRow, reviewRow, admin, actor] =
+      await Promise.all([
+        ctx.db
+          .query("tutors")
+          .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
+          .first(),
+        ctx.db
+          .query("users")
+          .withIndex("by_appId", (q) => q.eq("appId", booking.learnerId))
+          .first(),
+        ctx.db
+          .query("courses")
+          .withIndex("by_appId", (q) => q.eq("appId", booking.courseId))
+          .first(),
+        ctx.db
+          .query("payments")
+          .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
+          .first(),
+        ctx.db
+          .query("sessionReviews")
+          .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
+          .first(),
+        isAdminRequestAuthorized(ctx, {
+          sessionToken: args.sessionToken,
+          adminKey: args.adminKey,
+          nowMs: args.nowMs,
+        }),
+        resolveActorUser(ctx, {
+          sessionToken: args.sessionToken,
+          fallbackUserId: args.userId,
+          nowMs: args.nowMs,
+        }),
+      ]);
 
     if (!tutor || !learner || !course) return null;
-
-    const admin = await isAdminRequestAuthorized(ctx, {
-      sessionToken: args.sessionToken,
-      adminKey: args.adminKey,
-    });
-    const actor = await resolveActorUser(ctx, {
-      sessionToken: args.sessionToken,
-      fallbackUserId: args.userId,
-    });
 
     const isParticipant = Boolean(
       actor && (booking.learnerId === actor.appId || tutor.userId === actor.appId),
@@ -292,13 +342,17 @@ export const listMySessions = query({
   args: {
     sessionToken: v.optional(v.string()),
     userId: v.optional(v.string()),
-    roleView: v.optional(v.union(v.literal("learner"), v.literal("tutor"), v.literal("all"))),
+    roleView: v.optional(
+      v.union(v.literal("learner"), v.literal("tutor"), v.literal("all")),
+    ),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(bookingObjectValidator),
   handler: async (ctx, args) => {
     const actor = await resolveActorUser(ctx, {
       sessionToken: args.sessionToken,
       fallbackUserId: args.userId,
+      nowMs: args.nowMs,
     });
     if (!actor) return [];
 
@@ -510,8 +564,7 @@ export const requestSession = mutation({
       .first();
 
     const conversationAppId =
-      conversation?.appId ??
-      `conv-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      conversation?.appId ?? generateAppId("conv", now);
 
     if (!conversation) {
       await ctx.db.insert("conversations", {
@@ -522,7 +575,7 @@ export const requestSession = mutation({
       });
     }
 
-    const bookingAppId = `bk-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const bookingAppId = generateAppId("bk", now);
     const meetingMode =
       args.meetingMode ??
       (tutor.location === "offline" ? "offline_its" : "online");
@@ -537,6 +590,7 @@ export const requestSession = mutation({
       startAt: args.startAt,
       durationMinutes: 60,
       sessionCount,
+      completedSessionsCount: 0,
       price,
       meetingMode,
       brief: trimmedNotes,
@@ -556,7 +610,7 @@ export const requestSession = mutation({
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: tutorUser.email,
         subject: `[KOLEARA] Permintaan sesi baru dari ${learner.name}`,
-        html: `<p>Halo ${tutor.name},</p><p><strong>${learner.name}</strong> mengajukan sesi <strong>${course.name} — ${trimmedTopic}</strong>.</p><p>Pre-Session Brief: ${trimmedNotes}</p><p>Silakan buka Dashboard Tutor untuk menerima atau menolak permintaan ini.</p>`,
+        html: `<p>Halo ${escapeHtml(tutor.name)},</p><p><strong>${escapeHtml(learner.name)}</strong> mengajukan sesi <strong>${escapeHtml(course.name)} — ${escapeHtml(trimmedTopic)}</strong>.</p><p>Pre-Session Brief: ${escapeHtml(trimmedNotes)}</p><p>Silakan buka Dashboard Tutor untuk menerima atau menolak permintaan ini.</p>`,
       });
     }
 
@@ -592,6 +646,18 @@ export const acceptSession = mutation({
         code: "UNAUTHORIZED",
         error: "Silakan login terlebih dahulu.",
       };
+    }
+
+    const rawLink = args.meetingLink?.trim();
+    if (rawLink) {
+      const linkCheck = validateMeetingLinkOrLocation(rawLink);
+      if (!linkCheck.valid) {
+        return {
+          ok: false as const,
+          code: "INVALID_INPUT",
+          error: linkCheck.error ?? "Link meeting atau lokasi tidak valid.",
+        };
+      }
     }
 
     const booking = await ctx.db
@@ -654,7 +720,7 @@ export const acceptSession = mutation({
       { bookingId: booking.appId },
     );
 
-    const meetingLink = args.meetingLink?.trim() || booking.meetingLink;
+    const meetingLink = rawLink || booking.meetingLink;
     await ctx.db.patch("bookings", booking._id, {
       status: "accepted",
       acceptedAt: now,
@@ -684,7 +750,7 @@ export const acceptSession = mutation({
       await ctx.scheduler.runAfter(0, internal.notifications.sendTransactionalEmail, {
         to: learner.email,
         subject: `[KOLEARA] Permintaan sesi diterima oleh ${tutor.name}`,
-        html: `<p>Halo ${learner.name},</p><p><strong>${tutor.name}</strong> menerima permintaan sesi <strong>${booking.topic}</strong>.</p><p>Silakan selesaikan pembayaran sebesar <strong>Rp${booking.price.toLocaleString("id-ID")}</strong> sebelum batas waktu agar jadwal terkunci.</p>`,
+        html: `<p>Halo ${escapeHtml(learner.name)},</p><p><strong>${escapeHtml(tutor.name)}</strong> menerima permintaan sesi <strong>${escapeHtml(booking.topic)}</strong>.</p><p>Silakan selesaikan pembayaran sebesar <strong>Rp${booking.price.toLocaleString("id-ID")}</strong> sebelum batas waktu agar jadwal terkunci.</p>`,
       });
     }
 
@@ -787,12 +853,12 @@ export const updateMeetingLink = mutation({
       };
     }
 
-    const link = args.meetingLink.trim();
-    if (link.length < 4 || link.length > 300) {
+    const linkCheck = validateMeetingLinkOrLocation(args.meetingLink);
+    if (!linkCheck.valid) {
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Link meeting atau lokasi temu wajib 4–300 karakter.",
+        error: linkCheck.error ?? "Link meeting atau lokasi temu tidak valid.",
       };
     }
 
@@ -820,7 +886,9 @@ export const updateMeetingLink = mutation({
       };
     }
 
-    await ctx.db.patch("bookings", booking._id, { meetingLink: link });
+    await ctx.db.patch("bookings", booking._id, {
+      meetingLink: linkCheck.normalized,
+    });
     const updated = await ctx.db.get("bookings", booking._id);
     return {
       ok: true as const,
@@ -912,6 +980,19 @@ export const cancelSession = mutation({
         ok: false as const,
         code: "INVALID_STATE",
         error: "Sesi dengan status saat ini tidak dapat dibatalkan.",
+      };
+    }
+
+    if (
+      booking.status === "paid" &&
+      (booking.completedSessionsCount ?? 0) > 0 &&
+      cancelledByRole === "learner"
+    ) {
+      return {
+        ok: false as const,
+        code: "INVALID_STATE",
+        error:
+          "Paket multi-sesi yang sudah berjalan sebagian hanya dapat disesuaikan melalui admin.",
       };
     }
 
@@ -1047,8 +1128,8 @@ export const markTutorDone = mutation({
 });
 
 /**
- * Brief F10: Learner confirms session completion + submits clarity & pacing review in 1 step.
- * Atomically updates tutor review aggregates and releases escrow to ready_for_payout.
+ * Brief F10: Learner confirms session completion + submits clarity & pacing review.
+ * For multi-session packages (`sessionCount: 4`), escrow stays `held` until all 4 sessions finish.
  */
 export const confirmAndReviewSession = mutation({
   args: {
@@ -1140,7 +1221,8 @@ export const confirmAndReviewSession = mutation({
       .query("sessionReviews")
       .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
       .first();
-    if (existingReview) {
+
+    if (existingReview && booking.status === "completed") {
       return {
         ok: false as const,
         code: "ALREADY_REVIEWED",
@@ -1152,43 +1234,77 @@ export const confirmAndReviewSession = mutation({
       await ctx.scheduler.cancel(booking.autoCompleteJobId);
     }
 
-    const wasAlreadyCompleted = booking.status === "completed";
-    await ctx.db.patch("bookings", booking._id, {
-      status: "completed",
-      completedAt: booking.completedAt ?? now,
-      escrowStatus:
-        booking.escrowStatus === "paid_out" ? "paid_out" : "ready_for_payout",
-    });
-
-    const reviewAppId = `rev-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    await ctx.db.insert("sessionReviews", {
-      appId: reviewAppId,
-      bookingId: booking.appId,
-      learnerId: booking.learnerId,
-      tutorId: booking.tutorId,
-      clarityRating: args.clarityRating,
-      pacingRating: args.pacingRating,
-      reviewText,
-      createdAt: now,
-    });
-
+    const { newlyCompletedUnit } = await advanceSessionProgress(ctx, booking, now);
     const tutor = await ctx.db
       .query("tutors")
       .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
       .first();
-    if (tutor) {
-      const nextReviewCount = (tutor.reviewCount ?? 0) + 1;
-      const nextClaritySum = (tutor.clarityRatingSum ?? 0) + args.clarityRating;
-      const nextPacingSum = (tutor.pacingRatingSum ?? 0) + args.pacingRating;
-      const avgClarity = Math.round((nextClaritySum / nextReviewCount) * 100) / 100;
-      await ctx.db.patch("tutors", tutor._id, {
-        reviewCount: nextReviewCount,
-        clarityRatingSum: nextClaritySum,
-        pacingRatingSum: nextPacingSum,
-        rating: avgClarity,
-        completedSessions:
-          (tutor.completedSessions ?? 0) + (wasAlreadyCompleted ? 0 : 1),
+
+    let finalReview: {
+      id: string;
+      bookingId: string;
+      learnerId: string;
+      tutorId: string;
+      clarityRating: number;
+      pacingRating: number;
+      reviewText?: string;
+      createdAt: number;
+    };
+
+    if (existingReview) {
+      if (tutor && newlyCompletedUnit) {
+        await ctx.db.patch("tutors", tutor._id, {
+          completedSessions: (tutor.completedSessions ?? 0) + 1,
+        });
+      }
+      finalReview = {
+        id: existingReview.appId,
+        bookingId: existingReview.bookingId,
+        learnerId: existingReview.learnerId,
+        tutorId: existingReview.tutorId,
+        clarityRating: existingReview.clarityRating,
+        pacingRating: existingReview.pacingRating,
+        reviewText: existingReview.reviewText,
+        createdAt: existingReview.createdAt,
+      };
+    } else {
+      const reviewAppId = generateAppId("rev", now);
+      await ctx.db.insert("sessionReviews", {
+        appId: reviewAppId,
+        bookingId: booking.appId,
+        learnerId: booking.learnerId,
+        tutorId: booking.tutorId,
+        clarityRating: args.clarityRating,
+        pacingRating: args.pacingRating,
+        reviewText,
+        createdAt: now,
       });
+
+      if (tutor) {
+        const nextReviewCount = (tutor.reviewCount ?? 0) + 1;
+        const nextClaritySum = (tutor.clarityRatingSum ?? 0) + args.clarityRating;
+        const nextPacingSum = (tutor.pacingRatingSum ?? 0) + args.pacingRating;
+        const avgClarity = Math.round((nextClaritySum / nextReviewCount) * 100) / 100;
+        await ctx.db.patch("tutors", tutor._id, {
+          reviewCount: nextReviewCount,
+          clarityRatingSum: nextClaritySum,
+          pacingRatingSum: nextPacingSum,
+          rating: avgClarity,
+          completedSessions:
+            (tutor.completedSessions ?? 0) + (newlyCompletedUnit ? 1 : 0),
+        });
+      }
+
+      finalReview = {
+        id: reviewAppId,
+        bookingId: booking.appId,
+        learnerId: booking.learnerId,
+        tutorId: booking.tutorId,
+        clarityRating: args.clarityRating,
+        pacingRating: args.pacingRating,
+        reviewText,
+        createdAt: now,
+      };
     }
 
     const updated = await ctx.db.get("bookings", booking._id);
@@ -1196,16 +1312,7 @@ export const confirmAndReviewSession = mutation({
       ok: true as const,
       data: {
         booking: mapBookingDoc(updated!, { revealMeetingLink: true }),
-        review: {
-          id: reviewAppId,
-          bookingId: booking.appId,
-          learnerId: booking.learnerId,
-          tutorId: booking.tutorId,
-          clarityRating: args.clarityRating,
-          pacingRating: args.pacingRating,
-          reviewText,
-          createdAt: now,
-        },
+        review: finalReview,
       },
     };
   },
@@ -1255,20 +1362,18 @@ export const autoCompleteSession = internalMutation({
     }
 
     const now = Date.now();
-    await ctx.db.patch("bookings", booking._id, {
-      status: "completed",
-      completedAt: now,
-      escrowStatus: "ready_for_payout",
-    });
+    const { newlyCompletedUnit } = await advanceSessionProgress(ctx, booking, now);
 
-    const tutor = await ctx.db
-      .query("tutors")
-      .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
-      .first();
-    if (tutor) {
-      await ctx.db.patch("tutors", tutor._id, {
-        completedSessions: (tutor.completedSessions ?? 0) + 1,
-      });
+    if (newlyCompletedUnit) {
+      const tutor = await ctx.db
+        .query("tutors")
+        .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
+        .first();
+      if (tutor) {
+        await ctx.db.patch("tutors", tutor._id, {
+          completedSessions: (tutor.completedSessions ?? 0) + 1,
+        });
+      }
     }
 
     return { completed: true };
@@ -1415,12 +1520,8 @@ export const createOffer = mutation({
       };
     }
 
-    const bookingAppId =
-      args.bookingAppId ??
-      `bk-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    const messageAppId =
-      args.messageAppId ??
-      `msg-offer-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const bookingAppId = args.bookingAppId ?? generateAppId("bk", now);
+    const messageAppId = args.messageAppId ?? generateAppId("msg-offer", now);
 
     const existingBooking = await ctx.db
       .query("bookings")
@@ -1454,6 +1555,7 @@ export const createOffer = mutation({
       startAt: args.startAt,
       durationMinutes: 60,
       sessionCount: 1,
+      completedSessionsCount: 0,
       price: args.price,
       meetingMode: args.meetingMode ?? "online",
       brief: trimmedBrief,
@@ -1515,7 +1617,7 @@ export const createDirectBooking = mutation({
     if (!learner) {
       return {
         ok: false as const,
-        code: "USER_NOT_FOUND",
+        code: "UNAUTHORIZED",
         error: "Sign in to continue booking.",
       };
     }
@@ -1617,9 +1719,7 @@ export const createDirectBooking = mutation({
       };
     }
 
-    const bookingAppId =
-      args.bookingAppId ??
-      `bk-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const bookingAppId = args.bookingAppId ?? generateAppId("bk", now);
 
     const existingBooking = await ctx.db
       .query("bookings")
@@ -1690,9 +1790,7 @@ export const createDirectBooking = mutation({
       .first();
 
     const conversationAppId =
-      conversation?.appId ??
-      args.conversationAppId ??
-      `conv-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      conversation?.appId ?? args.conversationAppId ?? generateAppId("conv", now);
 
     if (!conversation) {
       await ctx.db.insert("conversations", {
@@ -1724,6 +1822,7 @@ export const createDirectBooking = mutation({
       startAt: args.startAt,
       durationMinutes: 60,
       sessionCount: args.sessionCount,
+      completedSessionsCount: 0,
       price,
       meetingMode,
       brief: trimmedBrief,

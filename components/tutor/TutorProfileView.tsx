@@ -193,7 +193,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
     proofStorageId: Id<"_storage">;
   }) => {
     if (!user || !sessionToken || !activeBookingId) {
-      return { ok: false as const, error: "Sesi login tidak valid." };
+      return { ok: false as const, error: "Invalid login session." };
     }
     const submitted = await submitProofMutation({
       sessionToken,
@@ -462,12 +462,12 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
 
             {isViewingOwnTutorAccount ? (
               <div className="mt-4 rounded-[14px] border border-white/25 bg-white/10 p-3.5 text-[12.5px] leading-relaxed text-white">
-                <p>Ini adalah profil tutor Anda sendiri.</p>
+                <p>This is your own tutor profile.</p>
                 <Link
                   href="/dashboard-tutor"
                   className="mt-2.5 inline-flex min-h-11 w-full items-center justify-center rounded-[11px] bg-white px-4 text-[13px] font-semibold text-[#215273] transition-colors hover:bg-[#EAF2F7]"
                 >
-                  Buka Dashboard Tutor
+                  Open Tutor Dashboard
                 </Link>
               </div>
             ) : (

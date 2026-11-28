@@ -9,7 +9,6 @@ import type {
 import { resolveNextSlotTimestampWib } from "@/lib/formatters";
 import {
   createSyntheticId,
-  getConvexMutationHandlers,
   getDemoStateSnapshot,
   updateDemoState,
 } from "@/lib/mock/store";
@@ -56,8 +55,6 @@ export const bookingService = {
       code: "CONVERSATION_NOT_FOUND",
       error: "Percakapan tidak ditemukan.",
     };
-    let createdBooking: Booking | null = null;
-    let createdOfferMessageId: string | null = null;
 
     updateDemoState((prev) => {
       const conversation = prev.conversations.find(
@@ -121,8 +118,6 @@ export const bookingService = {
         createdAt: now,
       };
 
-      createdBooking = booking;
-      createdOfferMessageId = offerMessage.id;
       result = { ok: true, data: booking };
       return {
         ...prev,
@@ -133,22 +128,6 @@ export const bookingService = {
         ),
       };
     });
-
-    if (createdBooking) {
-      const b: Booking = createdBooking;
-      getConvexMutationHandlers()?.createOffer({
-        bookingAppId: b.id,
-        messageAppId: createdOfferMessageId ?? `msg-offer-${b.id}`,
-        conversationId: b.conversationId,
-        actorUserId: params.actorUserId,
-        courseId: b.courseId,
-        topic: b.topic,
-        startAt: b.startAt,
-        price: b.price,
-        meetingMode: b.meetingMode,
-        brief: b.brief,
-      });
-    }
 
     return result;
   },
@@ -184,7 +163,6 @@ export const bookingService = {
       code: "USER_NOT_FOUND",
       error: "Sign in to continue booking.",
     };
-    let createdBooking: Booking | null = null;
 
     updateDemoState((prev) => {
       const learner = prev.users.find((u) => u.id === params.actorUserId);
@@ -297,7 +275,6 @@ export const bookingService = {
         status: "unpaid",
       };
 
-      createdBooking = booking;
       result = { ok: true, data: booking };
       return {
         ...prev,
@@ -308,21 +285,6 @@ export const bookingService = {
         payments: [...prev.payments, payment],
       };
     });
-
-    if (createdBooking) {
-      const b: Booking = createdBooking;
-      getConvexMutationHandlers()?.createDirectBooking({
-        bookingAppId: b.id,
-        conversationAppId: b.conversationId,
-        actorUserId: params.actorUserId,
-        tutorId: b.tutorId,
-        courseId: b.courseId,
-        topic: b.topic,
-        startAt: b.startAt,
-        sessionCount: params.sessionCount,
-        brief: b.brief,
-      });
-    }
 
     return result;
   },
@@ -424,13 +386,6 @@ export const bookingService = {
       };
     });
 
-    if (result.ok) {
-      getConvexMutationHandlers()?.acceptOffer({
-        bookingId: params.bookingId,
-        actorUserId: params.actorUserId,
-      });
-    }
-
     return result;
   },
 
@@ -476,13 +431,6 @@ export const bookingService = {
         ),
       };
     });
-
-    if (result.ok) {
-      getConvexMutationHandlers()?.declineOffer({
-        bookingId: params.bookingId,
-        actorUserId: params.actorUserId,
-      });
-    }
 
     return result;
   },

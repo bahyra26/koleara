@@ -284,9 +284,9 @@ export function TutorChatModal({
               type="submit"
               disabled={draft.trim().length === 0 || sending}
               aria-label="Send message"
-              className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-[#263238] transition-colors hover:bg-[#EAF2F7] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl px-2 text-sm font-semibold text-[#263238] transition-colors hover:bg-[#EAF2F7] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Kirim
+              Send
             </button>
           </form>
         </div>
@@ -397,7 +397,7 @@ export function TutorPaymentConfirmModal({
               htmlFor="modal-difficulty"
               className="text-xs font-semibold text-[#263238]"
             >
-              Pre-Session Brief (opsional)
+              Pre-Session Brief (optional)
             </label>
             <select
               id="modal-difficulty"
@@ -407,9 +407,9 @@ export function TutorPaymentConfirmModal({
               }
               className="rounded-lg border border-[#CBD6DE] bg-[#F8FAFB] px-2 py-1 text-xs text-[#263238]"
             >
-              <option value="basic">Konsep Dasar</option>
-              <option value="intermediate">Latihan Soal</option>
-              <option value="exam_prep">Persiapan Kuis / ETS</option>
+              <option value="basic">Basic Concepts</option>
+              <option value="intermediate">Practice Problems</option>
+              <option value="exam_prep">Quiz / Exam Prep</option>
             </select>
           </div>
           <textarea
@@ -417,7 +417,7 @@ export function TutorPaymentConfirmModal({
             maxLength={MAX_BRIEF_LENGTH}
             value={diagnosticNotes}
             onChange={(e) => onChangeDiagnosticNotes(e.target.value)}
-            placeholder="Bagian konsep apa yang masih membingungkan?"
+            placeholder="Which concept or problem would you like to focus on?"
             className="w-full rounded-xl border border-[#CBD6DE] px-3 py-2 text-xs text-[#263238] placeholder:text-[#9AA4A9] focus:border-[#3979A5] focus:outline-none"
           />
         </div>
@@ -476,7 +476,7 @@ export function TutorQrisModal({
 
   if (!open) return null;
 
-  const qrisUrl = paymentConfig?.qrisImageUrl || "/qris-koleara.png";
+  const qrisUrl = paymentConfig?.qrisImageUrl || "/qris-koleara.svg";
   const merchantName = paymentConfig?.merchantName || "KOLEARA ITS";
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -486,7 +486,7 @@ export function TutorQrisModal({
 
   const handleConfirmUpload = async () => {
     if (!proofFile) {
-      setError("Unggah screenshot bukti transfer QRIS terlebih dahulu.");
+      setError("Upload your QRIS transfer screenshot first.");
       return;
     }
     setError(null);
@@ -503,7 +503,7 @@ export function TutorQrisModal({
     });
     setUploading(false);
     if (!res.ok) {
-      setError(res.error ?? "Gagal mengirim bukti pembayaran.");
+      setError(res.error ?? "Failed to submit payment receipt.");
     }
   };
 
@@ -530,8 +530,7 @@ export function TutorQrisModal({
             />
           ) : (
             <div className="p-3 text-xs text-[#5B686D]">
-              Gambar QRIS belum diunggah di <strong>/admin</strong> atau{" "}
-              <code>public/qris-koleara.png</code>.
+              QRIS image has not been uploaded in <strong>/admin</strong> yet.
             </div>
           )}
         </div>
@@ -541,8 +540,8 @@ export function TutorQrisModal({
         </p>
 
         <p className="mx-auto mt-1.5 max-w-[340px] text-[13px] leading-relaxed text-[#5C6970]">
-          Scan menggunakan e-wallet/m-banking dengan nominal tepat, lalu unggah
-          bukti transfer di bawah (Booking:{" "}
+          Scan with your e-wallet or mobile banking app for the exact amount,
+          then upload your transfer receipt below (Booking:{" "}
           <span className="font-mono">{bookingId}</span>).
         </p>
 
@@ -551,7 +550,7 @@ export function TutorQrisModal({
             htmlFor="modal-qris-proof"
             className="block text-xs font-semibold text-[#263238]"
           >
-            Unggah Bukti Transfer (JPG/PNG/PDF)
+            Upload Transfer Receipt (JPG/PNG/PDF)
           </label>
           <input
             id="modal-qris-proof"
@@ -579,7 +578,7 @@ export function TutorQrisModal({
             onClick={handleConfirmUpload}
             className="inline-flex min-h-[50px] w-full cursor-pointer items-center justify-center rounded-[15px] bg-[#3979A5] px-6 text-[15px] font-semibold text-white transition-colors hover:bg-[#2E668D] disabled:opacity-50"
           >
-            {uploading ? "Mengunggah Bukti..." : "Saya Sudah Bayar & Kirim Bukti"}
+            {uploading ? "Uploading Receipt..." : "Submit Payment Receipt"}
           </button>
 
           <button
@@ -635,12 +634,12 @@ export function TutorPaymentSuccessModal({
         </div>
 
         <h2 className="mt-6 text-[24px] font-bold text-[#263238] sm:text-[26px]">
-          Bukti Pembayaran Terkirim!
+          Payment Proof Submitted!
         </h2>
 
         <p className="mx-auto mt-3 max-w-[310px] text-[14px] leading-relaxed text-[#6C777C]">
-          Admin KOLEARA sedang memverifikasi bukti QRIS Anda. Status sesi akan
-          otomatis terkonfirmasi setelah diverifikasi.
+          KOLEARA Admin is verifying your QRIS receipt. Your session status will
+          update automatically once verified.
         </p>
 
         <div className="mt-7 space-y-3.5">

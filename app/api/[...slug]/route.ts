@@ -210,37 +210,77 @@ function extractAdminKey(request: Request): string | undefined {
   return undefined;
 }
 
-// shortcut: admin routes allow keyless demo testing when KOLEARA_ADMIN_KEY is unset; set KOLEARA_ADMIN_KEY in prod to require x-admin-key / Bearer token
-function verifyAdminRequest(
+// shortcut: local non-production tests allow keyless admin calls when KOLEARA_ADMIN_KEY is unset; production requires x-admin-key or admin session
+async function verifyAdminRequest(
   request: Request
-): { ok: true; adminKey?: string } | { ok: false; response: Response } {
+): Promise<
+  | { ok: true; adminKey?: string; sessionToken?: string }
+  | { ok: false; response: Response }
+> {
   const expected = process.env.KOLEARA_ADMIN_KEY?.trim();
-  const provided = extractAdminKey(request);
-  if (!expected) {
-    return { ok: true, adminKey: provided };
-  }
-  if (!provided) {
-    return {
-      ok: false,
-      response: jsonError(
-        "Header autentikasi admin (x-admin-key) diperlukan.",
-        401,
-        "UNAUTHORIZED"
-      ),
-    };
-  }
-  const expectedBuf = Buffer.from(expected, "utf8");
-  const providedBuf = Buffer.from(provided, "utf8");
-  if (
-    expectedBuf.length !== providedBuf.length ||
-    !timingSafeEqual(expectedBuf, providedBuf)
-  ) {
+  const providedKey = request.headers.get("x-admin-key")?.trim();
+  const sessionToken = extractSessionToken(request);
+
+  if (providedKey && expected) {
+    const expectedBuf = Buffer.from(expected, "utf8");
+    const providedBuf = Buffer.from(providedKey, "utf8");
+    if (
+      expectedBuf.length === providedBuf.length &&
+      timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      return { ok: true, adminKey: providedKey, sessionToken };
+    }
     return {
       ok: false,
       response: jsonError("Kunci admin tidak valid.", 401, "UNAUTHORIZED"),
     };
   }
-  return { ok: true, adminKey: provided };
+
+  if (!providedKey && expected) {
+    const bearer = extractAdminKey(request);
+    if (bearer) {
+      const expectedBuf = Buffer.from(expected, "utf8");
+      const bearerBuf = Buffer.from(bearer, "utf8");
+      if (
+        expectedBuf.length === bearerBuf.length &&
+        timingSafeEqual(expectedBuf, bearerBuf)
+      ) {
+        return { ok: true, adminKey: bearer };
+      }
+    }
+  }
+
+  if (sessionToken) {
+    const meRes = await callConvex("query", "auth:getMe", {
+      sessionToken,
+      nowMs: Date.now(),
+    });
+    const me = meRes.ok
+      ? (meRes.value as { isAdmin?: boolean; role?: string } | null)
+      : null;
+    if (me && (me.isAdmin || me.role === "admin")) {
+      return { ok: true, sessionToken };
+    }
+  }
+
+  if (
+    !expected &&
+    process.env.NODE_ENV !== "production" &&
+    process.env.KOLEARA_ALLOW_DEMO_OTP?.trim().toLowerCase() !== "false"
+  ) {
+    return { ok: true, adminKey: providedKey, sessionToken };
+  }
+
+  return {
+    ok: false,
+    response: jsonError(
+      expected && extractAdminKey(request)
+        ? "Kunci admin tidak valid."
+        : "Header autentikasi admin (x-admin-key) atau sesi admin diperlukan.",
+      401,
+      "UNAUTHORIZED"
+    ),
+  };
 }
 
 function statusFromServiceCode(
@@ -336,7 +376,7 @@ export async function GET(
 
   // 2. GET /api/users
   if (path === "users") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
     const roleFilter = url.searchParams.get("role")?.trim();
@@ -348,7 +388,9 @@ export async function GET(
       );
     }
     const convexRes = await callConvex("query", "auth:listUsers", {
+      ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
       ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
+      nowMs: Date.now(),
     });
     const users = (
       convexRes.ok
@@ -362,11 +404,38 @@ export async function GET(
 
   // 3. GET /api/users/:user_id
   if (slug.length === 2 && slug[0] === "users") {
-    const userId = slug[1];
-    const convexRes = await callConvex("query", "auth:getUserById", { userId });
-    const user = convexRes.ok
-      ? convexRes.value
-      : getDemoStateSnapshot().users.find((u) => u.id === userId) ?? null;
+    const userId = slug[1]!;
+    const sessionToken = extractSessionToken(request);
+    const adminKey = extractAdminKey(request);
+
+    if (!sessionToken && !adminKey) {
+      return jsonError("Autentikasi diperlukan.", 401, "UNAUTHORIZED");
+    }
+
+    const convexRes = await callConvex("query", "auth:getUserById", {
+      userId,
+      ...(sessionToken ? { sessionToken } : {}),
+      ...(adminKey ? { adminKey } : {}),
+      nowMs: Date.now(),
+    });
+    if (convexRes.ok) {
+      if (!convexRes.value) {
+        return jsonError(
+          "User tidak ditemukan atau akses ditolak.",
+          403,
+          "FORBIDDEN"
+        );
+      }
+      return jsonSuccess("Detail user berhasil diambil.", convexRes.value);
+    }
+
+    const adminCheck = await verifyAdminRequest(request);
+    const activeDemo = authService.getSession();
+    if (!adminCheck.ok && activeDemo?.id !== userId) {
+      return adminCheck.response;
+    }
+    const user =
+      getDemoStateSnapshot().users.find((u) => u.id === userId) ?? null;
     if (!user) return jsonError("User tidak ditemukan.", 404, "USER_NOT_FOUND");
     return jsonSuccess("Detail user berhasil diambil.", user);
   }
@@ -505,20 +574,23 @@ export async function GET(
 
   // 8. GET /api/tutor-applications
   if (path === "tutor-applications") {
+    const sessionToken = extractSessionToken(request);
     const userId = (
       url.searchParams.get("user_id") ??
       url.searchParams.get("userId") ??
       ""
     ).trim();
-    if (!userId) {
+    if (!userId && !sessionToken) {
       return jsonError(
-        "Query parameter user_id wajib diisi.",
+        "Query parameter user_id atau sesi login wajib diisi.",
         400,
         "USER_ID_REQUIRED"
       );
     }
     const convexRes = await callConvex("query", "tutors:listApplications", {
       userId,
+      ...(sessionToken ? { sessionToken } : {}),
+      nowMs: Date.now(),
     });
     const apps = convexRes.ok
       ? convexRes.value
@@ -528,20 +600,23 @@ export async function GET(
 
   // 9. GET /api/conversations
   if (path === "conversations") {
+    const sessionToken = extractSessionToken(request);
     const userId = (
       url.searchParams.get("user_id") ??
       url.searchParams.get("userId") ??
       ""
     ).trim();
-    if (!userId) {
+    if (!userId && !sessionToken) {
       return jsonError(
-        "Query parameter user_id wajib diisi.",
+        "Query parameter user_id atau sesi login wajib diisi.",
         400,
         "USER_ID_REQUIRED"
       );
     }
     const convexRes = await callConvex("query", "chat:listConversations", {
       userId,
+      ...(sessionToken ? { sessionToken } : {}),
+      nowMs: Date.now(),
     });
     const list = convexRes.ok
       ? convexRes.value
@@ -556,21 +631,25 @@ export async function GET(
     slug[2] === "messages"
   ) {
     const conversationId = slug[1];
+    const sessionToken = extractSessionToken(request);
     const userId = (
       url.searchParams.get("user_id") ??
       url.searchParams.get("userId") ??
       ""
     ).trim();
-    if (!userId) {
+    if (!userId && !sessionToken) {
       return jsonError(
-        "Query parameter user_id wajib diisi.",
+        "Query parameter user_id atau sesi login wajib diisi.",
         400,
         "USER_ID_REQUIRED"
       );
     }
 
+    const nowMs = Date.now();
     const convsRes = await callConvex("query", "chat:listConversations", {
       userId,
+      ...(sessionToken ? { sessionToken } : {}),
+      nowMs,
     });
     if (convsRes.ok) {
       const convList = convsRes.value as Array<{
@@ -585,6 +664,9 @@ export async function GET(
       }
       const convexRes = await callConvex("query", "chat:listMessages", {
         conversationId,
+        ...(userId ? { userId } : {}),
+        ...(sessionToken ? { sessionToken } : {}),
+        nowMs,
       });
       return jsonSuccess(
         "Pesan percakapan berhasil diambil.",
@@ -618,14 +700,16 @@ export async function GET(
   // 11. GET /api/bookings/:booking_id
   if (slug.length === 2 && slug[0] === "bookings") {
     const bookingId = slug[1];
+    const sessionToken = extractSessionToken(request);
+    const adminKey = extractAdminKey(request);
     const userId = (
       url.searchParams.get("user_id") ??
       url.searchParams.get("userId") ??
       ""
     ).trim();
-    if (!userId) {
+    if (!userId && !sessionToken && !adminKey) {
       return jsonError(
-        "Query parameter user_id wajib diisi.",
+        "Query parameter user_id atau sesi login wajib diisi.",
         400,
         "USER_ID_REQUIRED"
       );
@@ -633,23 +717,29 @@ export async function GET(
 
     const convexRes = await callConvex("query", "bookings:getBookingById", {
       bookingId,
+      ...(userId ? { userId } : {}),
+      ...(sessionToken ? { sessionToken } : {}),
+      ...(adminKey ? { adminKey } : {}),
+      nowMs: Date.now(),
     });
-    const booking = (
-      convexRes.ok ? convexRes.value : bookingService.getById(bookingId)
-    ) as { learnerId: string; tutorId: string } | null;
+    if (convexRes.ok) {
+      if (!convexRes.value) {
+        return jsonError(
+          "Data booking tidak ditemukan atau akses ditolak.",
+          403,
+          "FORBIDDEN"
+        );
+      }
+      return jsonSuccess("Data booking berhasil diambil.", convexRes.value);
+    }
+
+    const booking = bookingService.getById(bookingId);
     if (!booking) {
       return jsonError("Data booking tidak ditemukan.", 404, "BOOKING_NOT_FOUND");
     }
 
     if (booking.learnerId !== userId) {
-      const tutorRes = await callConvex("query", "tutors:getTutorById", {
-        tutorId: booking.tutorId,
-      });
-      const tutor = (
-        tutorRes.ok
-          ? tutorRes.value
-          : tutorService.getById(booking.tutorId)
-      ) as { userId: string } | null;
+      const tutor = tutorService.getById(booking.tutorId);
       if (tutor?.userId !== userId) {
         return jsonError(
           "Hanya peserta pemesanan yang dapat mengakses data ini.",
@@ -664,14 +754,16 @@ export async function GET(
   // 12. GET /api/bookings/:booking_id/checkout
   if (slug.length === 3 && slug[0] === "bookings" && slug[2] === "checkout") {
     const bookingId = slug[1];
+    const sessionToken = extractSessionToken(request);
+    const adminKey = extractAdminKey(request);
     const userId = (
       url.searchParams.get("user_id") ??
       url.searchParams.get("userId") ??
       ""
     ).trim();
-    if (!userId) {
+    if (!userId && !sessionToken && !adminKey) {
       return jsonError(
-        "Query parameter user_id wajib diisi.",
+        "Query parameter user_id atau sesi login wajib diisi.",
         400,
         "USER_ID_REQUIRED"
       );
@@ -680,14 +772,26 @@ export async function GET(
     const convexRes = await callConvex(
       "query",
       "payments:getCheckoutByBooking",
-      { bookingId }
+      {
+        bookingId,
+        ...(userId ? { userId } : {}),
+        ...(sessionToken ? { sessionToken } : {}),
+        ...(adminKey ? { adminKey } : {}),
+        nowMs: Date.now(),
+      }
     );
-    const checkout = (
-      convexRes.ok ? convexRes.value : paymentService.getByBooking(bookingId)
-    ) as {
-      booking: { learnerId: string };
-      tutor: { userId: string };
-    } | null;
+    if (convexRes.ok) {
+      if (!convexRes.value) {
+        return jsonError(
+          "Data checkout tidak ditemukan atau akses ditolak.",
+          403,
+          "FORBIDDEN"
+        );
+      }
+      return jsonSuccess("Data checkout berhasil diambil.", convexRes.value);
+    }
+
+    const checkout = paymentService.getByBooking(bookingId);
     if (!checkout) {
       return jsonError(
         "Data checkout booking tidak ditemukan.",
@@ -710,11 +814,13 @@ export async function GET(
 
   // 13. GET /api/admin/metrics
   if (path === "admin/metrics") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
     const convexRes = await callConvex("query", "metrics:getPilotMetrics", {
+      ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
       ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
+      nowMs: Date.now(),
     });
     if (convexRes.ok) {
       return jsonSuccess(
@@ -730,13 +836,17 @@ export async function GET(
 
   // 14. GET /api/admin/tutor-applications
   if (path === "admin/tutor-applications") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
     const convexRes = await callConvex(
       "query",
       "admin:listPendingApplications",
-      adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}
+      {
+        ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
+        ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
+        nowMs: Date.now(),
+      }
     );
     const pending = convexRes.ok
       ? convexRes.value
@@ -746,13 +856,17 @@ export async function GET(
 
   // 15. GET /api/admin/payments
   if (path === "admin/payments") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
     const convexRes = await callConvex(
       "query",
       "admin:listPendingPayments",
-      adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}
+      {
+        ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
+        ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
+        nowMs: Date.now(),
+      }
     );
     const pending = convexRes.ok
       ? convexRes.value
@@ -768,9 +882,9 @@ export async function GET(
     const fallbackConfig = {
       mode: "static_qris",
       merchantName: process.env.KOLEARA_STATIC_QRIS_MERCHANT ?? "KOLEARA ITS",
-      qrisImageUrl: process.env.KOLEARA_STATIC_QRIS_URL ?? "/qris-koleara.png",
+      qrisImageUrl: process.env.KOLEARA_STATIC_QRIS_URL ?? "/qris-koleara.svg",
       instructions:
-        "Scan QRIS KOLEARA menggunakan e-wallet atau mobile banking sesuai nominal tepat, lalu unggah bukti transfer untuk diverifikasi admin.",
+        "Scan QRIS KOLEARA with your e-wallet or mobile banking app for the exact amount, then upload your transfer receipt for admin verification.",
       midtransEnabled: Boolean(process.env.MIDTRANS_SERVER_KEY?.trim()),
       updatedAt: 0,
     };
@@ -786,7 +900,10 @@ export async function GET(
     if (!sessionToken) {
       return jsonError("Sesi login tidak ditemukan.", 401, "UNAUTHORIZED");
     }
-    const convexRes = await callConvex("query", "auth:getMe", { sessionToken });
+    const convexRes = await callConvex("query", "auth:getMe", {
+      sessionToken,
+      nowMs: Date.now(),
+    });
     if (!convexRes.ok || !convexRes.value) {
       return jsonError("Sesi login tidak valid atau kedaluwarsa.", 401, "UNAUTHORIZED");
     }
@@ -848,6 +965,7 @@ export async function GET(
       ...(roleView === "learner" || roleView === "tutor" || roleView === "all"
         ? { roleView }
         : {}),
+      nowMs: Date.now(),
     });
     return jsonSuccess(
       "Daftar sesi berhasil diambil.",
@@ -873,6 +991,7 @@ export async function GET(
       ...(sessionToken ? { sessionToken } : {}),
       ...(userId ? { userId } : {}),
       ...(adminKey ? { adminKey } : {}),
+      nowMs: Date.now(),
     });
     if (!convexRes.ok || !convexRes.value) {
       return jsonError("Detail sesi tidak ditemukan atau akses ditolak.", 404, "NOT_FOUND");
@@ -891,6 +1010,7 @@ export async function GET(
     const convexRes = await callConvex("query", "auth:getMyPayoutAccount", {
       ...(sessionToken ? { sessionToken } : {}),
       ...(actorUserId ? { actorUserId } : {}),
+      nowMs: Date.now(),
     });
     return jsonSuccess(
       "Data rekening pencairan berhasil diambil.",
@@ -909,6 +1029,7 @@ export async function GET(
     const convexRes = await callConvex("query", "tutors:getTutorEarningsSummary", {
       ...(sessionToken ? { sessionToken } : {}),
       ...(actorUserId ? { actorUserId } : {}),
+      nowMs: Date.now(),
     });
     return jsonSuccess(
       "Ringkasan pendapatan tutor berhasil diambil.",
@@ -918,12 +1039,12 @@ export async function GET(
 
   // 24. GET /api/admin/payouts/ready
   if (path === "admin/payouts/ready") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
-    const sessionToken = extractSessionToken(request);
     const convexRes = await callConvex("query", "admin:listReadyPayouts", {
-      ...(sessionToken ? { sessionToken } : {}),
+      ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
       ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
+      nowMs: Date.now(),
     });
     return jsonSuccess(
       "Antrean pencairan honor berhasil diambil.",
@@ -933,14 +1054,14 @@ export async function GET(
 
   // 25. GET /api/admin/payouts
   if (path === "admin/payouts") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
-    const sessionToken = extractSessionToken(request);
     const tutorId = url.searchParams.get("tutor_id") ?? undefined;
     const convexRes = await callConvex("query", "admin:listPayouts", {
       ...(tutorId ? { tutorId } : {}),
-      ...(sessionToken ? { sessionToken } : {}),
+      ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
       ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
+      nowMs: Date.now(),
     });
     return jsonSuccess(
       "Riwayat pencairan honor berhasil diambil.",
@@ -1137,6 +1258,7 @@ export async function POST(
 
   // 3. POST /api/tutor-applications
   if (path === "tutor-applications") {
+    const sessionToken = extractSessionToken(request);
     const userId = String(body.user_id ?? body.userId ?? "");
     const name = typeof body.name === "string" ? body.name : "";
     const rawCourses = body.course_ids ?? body.courseIds;
@@ -1162,6 +1284,7 @@ export async function POST(
       "mutation",
       "tutors:submitApplication",
       {
+        ...(sessionToken ? { sessionToken } : {}),
         userId,
         name,
         courseIds,
@@ -1205,13 +1328,18 @@ export async function POST(
 
   // 4. POST /api/conversations
   if (path === "conversations") {
+    const sessionToken = extractSessionToken(request);
     const learnerId = String(body.learner_id ?? body.learnerId ?? "");
     const tutorId = String(body.tutor_id ?? body.tutorId ?? "");
 
     const convexRes = await callConvex(
       "mutation",
       "chat:getOrCreateConversation",
-      { learnerId, tutorId }
+      {
+        ...(sessionToken ? { sessionToken } : {}),
+        learnerId,
+        tutorId,
+      }
     );
     const res = convexRes.ok
       ? (convexRes.value as {
@@ -1239,10 +1367,12 @@ export async function POST(
     slug[2] === "messages"
   ) {
     const conversationId = slug[1];
+    const sessionToken = extractSessionToken(request);
     const senderId = String(body.sender_id ?? body.senderId ?? "");
     const content = typeof body.content === "string" ? body.content : "";
 
     const convexRes = await callConvex("mutation", "chat:sendMessage", {
+      ...(sessionToken ? { sessionToken } : {}),
       conversationId,
       senderId,
       content,
@@ -1273,6 +1403,7 @@ export async function POST(
     slug[2] === "offers"
   ) {
     const conversationId = slug[1];
+    const sessionToken = extractSessionToken(request);
     const actorUserId = String(body.actor_user_id ?? body.actorUserId ?? "");
     const courseId = String(body.course_id ?? body.courseId ?? "");
     const topic = typeof body.topic === "string" ? body.topic : "";
@@ -1306,6 +1437,7 @@ export async function POST(
     const brief = typeof body.brief === "string" ? body.brief : undefined;
 
     const convexRes = await callConvex("mutation", "bookings:createOffer", {
+      ...(sessionToken ? { sessionToken } : {}),
       conversationId,
       actorUserId,
       courseId,
@@ -1355,9 +1487,11 @@ export async function POST(
     slug[3] === "start"
   ) {
     const bookingId = slug[1];
+    const sessionToken = extractSessionToken(request);
     const actorUserId = String(body.actor_user_id ?? body.actorUserId ?? "");
 
     const convexRes = await callConvex("mutation", "payments:startPayment", {
+      ...(sessionToken ? { sessionToken } : {}),
       bookingId,
       actorUserId,
     });
@@ -1388,17 +1522,25 @@ export async function POST(
     slug[3] === "proof"
   ) {
     const bookingId = slug[1];
+    const sessionToken = extractSessionToken(request);
     const actorUserId = String(body.actor_user_id ?? body.actorUserId ?? "");
     const rawProof = body.proof_name ?? body.proofName;
     const proofName = typeof rawProof === "string" ? rawProof : undefined;
+    const rawStorageId = body.proof_storage_id ?? body.proofStorageId;
+    const proofStorageId =
+      typeof rawStorageId === "string" && rawStorageId.trim()
+        ? rawStorageId.trim()
+        : undefined;
 
     const convexRes = await callConvex(
       "mutation",
       "payments:submitDemoProof",
       {
+        ...(sessionToken ? { sessionToken } : {}),
         bookingId,
         actorUserId,
         proofName,
+        ...(proofStorageId ? { proofStorageId } : {}),
       }
     );
     const res = convexRes.ok
@@ -1425,11 +1567,12 @@ export async function POST(
 
   // 9. POST /api/demo/reset
   if (path === "demo/reset") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
     seedEnsured = false;
     const convexRes = await callConvex("mutation", "seed:resetDemoData", {
+      ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
       ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
     });
     if (
@@ -1643,9 +1786,8 @@ export async function POST(
 
   // 14. POST /api/admin/payouts (Brief F11: Admin Payout Batch)
   if (path === "admin/payouts") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
-    const sessionToken = extractSessionToken(request);
     const tutorId = String(body.tutor_id ?? body.tutorId ?? "");
     const rawBookingIds = body.booking_ids ?? body.bookingIds;
     const bookingIds = Array.isArray(rawBookingIds)
@@ -1669,7 +1811,7 @@ export async function POST(
       ...(bookingIds ? { bookingIds } : {}),
       ...(proofStorageId ? { proofStorageId } : {}),
       ...(proofFileName ? { proofFileName } : {}),
-      ...(sessionToken ? { sessionToken } : {}),
+      ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
       ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
     });
     if (!convexRes.ok) {
@@ -1714,12 +1856,14 @@ export async function PATCH(
     slug[2] === "read"
   ) {
     const conversationId = slug[1];
+    const sessionToken = extractSessionToken(request);
     const readerId = String(body.reader_id ?? body.readerId ?? "").trim();
-    if (!readerId) {
-      return jsonError("Field reader_id wajib diisi.", 400, "INVALID_INPUT");
+    if (!readerId && !sessionToken) {
+      return jsonError("Field reader_id atau sesi login wajib diisi.", 400, "INVALID_INPUT");
     }
 
     const convexRes = await callConvex("mutation", "chat:markRead", {
+      ...(sessionToken ? { sessionToken } : {}),
       conversationId,
       readerId,
     });
@@ -1737,7 +1881,7 @@ export async function PATCH(
           val.code
         );
       }
-      chatService.markRead(conversationId, readerId);
+      if (readerId) chatService.markRead(conversationId, readerId);
       return jsonSuccess("Seluruh pesan ditandai sudah dibaca.", {
         conversation_id: conversationId,
         read: true,
@@ -1762,9 +1906,11 @@ export async function PATCH(
   // 2. PATCH /api/bookings/:booking_id/accept
   if (slug.length === 3 && slug[0] === "bookings" && slug[2] === "accept") {
     const bookingId = slug[1];
+    const sessionToken = extractSessionToken(request);
     const actorUserId = String(body.actor_user_id ?? body.actorUserId ?? "");
 
     const convexRes = await callConvex("mutation", "bookings:acceptOffer", {
+      ...(sessionToken ? { sessionToken } : {}),
       bookingId,
       actorUserId,
     });
@@ -1793,9 +1939,11 @@ export async function PATCH(
   // 3. PATCH /api/bookings/:booking_id/decline
   if (slug.length === 3 && slug[0] === "bookings" && slug[2] === "decline") {
     const bookingId = slug[1];
+    const sessionToken = extractSessionToken(request);
     const actorUserId = String(body.actor_user_id ?? body.actorUserId ?? "");
 
     const convexRes = await callConvex("mutation", "bookings:declineOffer", {
+      ...(sessionToken ? { sessionToken } : {}),
       bookingId,
       actorUserId,
     });
@@ -1825,7 +1973,7 @@ export async function PATCH(
     slug[2] === "payment" &&
     slug[3] === "status"
   ) {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
     const bookingId = slug[1];
@@ -1844,6 +1992,7 @@ export async function PATCH(
       {
         bookingId,
         decision,
+        ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
         ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
       }
     );
@@ -1873,7 +2022,7 @@ export async function PATCH(
     slug[1] === "tutor-applications" &&
     slug[3] === "approve"
   ) {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
     const applicationId = slug[2];
@@ -1914,6 +2063,7 @@ export async function PATCH(
         department,
         cohort,
         badge,
+        ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
         ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
       }
     );
@@ -2216,9 +2366,9 @@ export async function PATCH(
 
   // 13. PATCH /api/admin/payment-config (Update Static QRIS image & mode)
   if (path === "admin/payment-config") {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
-    const sessionToken = extractSessionToken(request);
+    const sessionToken = adminCheck.sessionToken ?? extractSessionToken(request);
     const mode = body.mode === "midtrans" ? "midtrans" : "static_qris";
     const merchantName = String(body.merchant_name ?? body.merchantName ?? "KOLEARA ITS");
     const instructions = String(
@@ -2292,7 +2442,7 @@ export async function DELETE(
     slug[0] === "admin" &&
     slug[1] === "tutor-applications"
   ) {
-    const adminCheck = verifyAdminRequest(request);
+    const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 
     const applicationId = slug[2];
@@ -2301,6 +2451,7 @@ export async function DELETE(
       "admin:rejectTutorApplication",
       {
         applicationId,
+        ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
         ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
       }
     );

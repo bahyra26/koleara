@@ -1,6 +1,11 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { mapTutorDoc, mapUserDoc, resolveActorUser } from "./lib/auth";
+import {
+  generateAppId,
+  mapTutorDoc,
+  mapUserDoc,
+  resolveActorUser,
+} from "./lib/auth";
 import {
   bookingObjectValidator,
   conversationObjectValidator,
@@ -86,9 +91,7 @@ export const getOrCreateConversation = mutation({
       };
     }
 
-    const appId =
-      args.appId ??
-      `conv-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const appId = args.appId ?? generateAppId("conv", now);
     await ctx.db.insert("conversations", {
       appId,
       learnerId: learner.appId,
@@ -112,6 +115,7 @@ export const listConversations = query({
   args: {
     userId: v.string(),
     sessionToken: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(
     v.object({
@@ -128,6 +132,7 @@ export const listConversations = query({
     const actor = await resolveActorUser(ctx, {
       sessionToken: args.sessionToken,
       fallbackUserId: args.userId,
+      nowMs: args.nowMs,
     });
     if (!actor) return [];
 
@@ -280,12 +285,14 @@ export const listMessages = query({
     conversationId: v.string(),
     userId: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(messageObjectValidator),
   handler: async (ctx, args) => {
     const actor = await resolveActorUser(ctx, {
       sessionToken: args.sessionToken,
       fallbackUserId: args.userId,
+      nowMs: args.nowMs,
     });
     if (!actor) return [];
 
@@ -400,9 +407,7 @@ export const sendMessage = mutation({
       };
     }
 
-    const appId =
-      args.appId ??
-      `msg-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const appId = args.appId ?? generateAppId("msg", now);
 
     const existing = await ctx.db
       .query("messages")
@@ -537,6 +542,7 @@ export const getConversationDetail = query({
     conversationId: v.string(),
     sessionToken: v.optional(v.string()),
     userId: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.union(
     v.object({
@@ -556,6 +562,7 @@ export const getConversationDetail = query({
     const actor = await resolveActorUser(ctx, {
       sessionToken: args.sessionToken,
       fallbackUserId: args.userId,
+      nowMs: args.nowMs,
     });
     if (!actor) return null;
 
@@ -664,6 +671,7 @@ export const getConversationDetail = query({
         startAt: b.startAt,
         durationMinutes: b.durationMinutes,
         sessionCount: b.sessionCount,
+        completedSessionsCount: b.completedSessionsCount,
         price: b.price,
         meetingMode: b.meetingMode,
         brief: b.brief,

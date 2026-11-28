@@ -23,6 +23,49 @@ export function sanitizeProofFileName(raw: string | undefined): string {
   return (base || "bukti-qris.jpg").slice(0, 120);
 }
 
+export function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function isSafeHttpsUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "https:" && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function validateMeetingLinkOrLocation(raw: string): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const normalized = raw.trim();
+  if (normalized.length < 4 || normalized.length > 300) {
+    return {
+      valid: false,
+      normalized,
+      error: "Meeting link or campus location must be 4–300 characters.",
+    };
+  }
+  // Reject non-HTTPS URI schemes (http:, javascript:, data:, file:, etc.) while allowing plain campus spot names
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized) && !isSafeHttpsUrl(normalized)) {
+    return {
+      valid: false,
+      normalized,
+      error:
+        "Use a valid https:// meeting URL (e.g. https://meet.google.com/...) or enter an ITS campus spot name.",
+    };
+  }
+  return { valid: true, normalized };
+}
+
 export function normalizeItsEmail(raw: string): string {
   return raw.trim().toLowerCase();
 }
@@ -262,12 +305,9 @@ const ALLOWLISTED_INTERNAL_PATHS: RegExp[] = [
   /^\/cari$/,
   /^\/jadi-tutor$/,
   /^\/onboarding$/,
-  /^\/profil$/,
   /^\/sesi$/,
   /^\/sesi\/[a-zA-Z0-9_-]+$/,
-  /^\/ajukan\/[a-zA-Z0-9_-]+$/,
   /^\/dashboard-tutor$/,
-  /^\/kebijakan$/,
   /^\/api-docs$/,
   /^\/chat$/,
   /^\/chat\/[a-zA-Z0-9_-]+$/,

@@ -15,7 +15,7 @@ type QrisPanelProps = {
 export function QrisPanel({ amount, config }: QrisPanelProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const merchantName = config?.merchantName || "KOLEARA ITS";
-  const qrisUrl = config?.qrisImageUrl || "/qris-koleara.png";
+  const qrisUrl = config?.qrisImageUrl || "/qris-koleara.svg";
   const instructions =
     config?.instructions ||
     "Scan QRIS KOLEARA menggunakan e-wallet atau mobile banking Anda, masukkan nominal tepat sesuai tagihan, lalu unggah bukti transfer di bawah.";
@@ -48,7 +48,7 @@ export function QrisPanel({ amount, config }: QrisPanelProps) {
             <p className="mt-1.5 text-xs text-[#5B686D]">
               Admin dapat mengunggah foto QRIS statis tim melalui halaman{" "}
               <strong>/admin</strong> atau menaruh file di{" "}
-              <code>public/qris-koleara.png</code>.
+              <code>public/qris-koleara.svg</code>.
             </p>
           </div>
         )}

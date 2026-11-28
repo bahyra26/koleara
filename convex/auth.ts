@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import {
   action,
   env,
@@ -14,13 +15,17 @@ import {
   isDemoFallbackAllowed,
   mapUserDoc,
   OTP_COOLDOWN_MS,
+  OTP_GLOBAL_MAX_PER_MINUTE,
   OTP_MAX_ATTEMPTS,
   OTP_TTL_MS,
   resolveActorUser,
   resolveSessionUser,
   SESSION_TTL_MS,
 } from "./lib/auth";
-import { buildOtpEmailHtml } from "./notifications";
+import {
+  buildOtpEmailHtml,
+  isVerifiedResendFromConfigured,
+} from "./notifications";
 import { languageValidator } from "./schema";
 import {
   DEMO_OTP_CODE,
@@ -46,12 +51,14 @@ export const listUsers = query({
   args: {
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.array(userObjectValidator),
   handler: async (ctx, args) => {
     const admin = await isAdminRequestAuthorized(ctx, {
       sessionToken: args.sessionToken,
       adminKey: args.adminKey,
+      nowMs: args.nowMs,
     });
     if (!admin.authorized) return [];
     const rows = await ctx.db.query("users").take(100);
@@ -66,36 +73,70 @@ export const getUserById = query({
     userId: v.string(),
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.union(userObjectValidator, v.null()),
   handler: async (ctx, args) => {
+    const [actor, admin] = await Promise.all([
+      resolveSessionUser(ctx, args.sessionToken, args.nowMs),
+      isAdminRequestAuthorized(ctx, {
+        sessionToken: args.sessionToken,
+        adminKey: args.adminKey,
+        nowMs: args.nowMs,
+      }),
+    ]);
+
+    const isSelf = Boolean(actor && actor.appId === args.userId);
+    if (!admin.authorized && !isSelf) {
+      return null;
+    }
+
     const row = await ctx.db
       .query("users")
       .withIndex("by_appId", (q) => q.eq("appId", args.userId))
       .first();
     if (!row) return null;
 
-    const actor = await resolveSessionUser(ctx, args.sessionToken);
-    const admin = await isAdminRequestAuthorized(ctx, {
-      sessionToken: args.sessionToken,
-      adminKey: args.adminKey,
-    });
-    const includePrivate =
-      Boolean(actor && actor.appId === row.appId) || admin.authorized;
-
-    return await mapUserDoc(ctx, row, { includePrivate });
+    return await mapUserDoc(ctx, row, { includePrivate: true });
   },
 });
 
 export const getMe = query({
   args: {
     sessionToken: v.string(),
+    nowMs: v.optional(v.number()),
   },
   returns: v.union(userObjectValidator, v.null()),
   handler: async (ctx, args) => {
-    const user = await resolveSessionUser(ctx, args.sessionToken);
+    const user = await resolveSessionUser(ctx, args.sessionToken, args.nowMs);
     if (!user) return null;
     return await mapUserDoc(ctx, user, { includePrivate: true });
+  },
+});
+
+export const revokeExpiredSession = internalMutation({
+  args: { sessionId: v.id("sessions") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const session = await ctx.db.get("sessions", args.sessionId);
+    if (session && !session.revokedAt) {
+      await ctx.db.patch("sessions", session._id, {
+        revokedAt: Math.max(Date.now(), session.expiresAt),
+      });
+    }
+    return null;
+  },
+});
+
+export const deleteFailedOtpChallengeInternal = internalMutation({
+  args: { challengeId: v.id("otpChallenges") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const doc = await ctx.db.get("otpChallenges", args.challengeId);
+    if (doc && !doc.consumedAt) {
+      await ctx.db.delete("otpChallenges", doc._id);
+    }
+    return null;
   },
 });
 
@@ -105,9 +146,11 @@ export const createOtpChallengeInternal = internalMutation({
     mode: v.union(v.literal("login"), v.literal("signup")),
     name: v.optional(v.string()),
     code: v.string(),
+    isDemoDelivery: v.boolean(),
   },
   returns: serviceResultValidator(
     v.object({
+      challengeId: v.id("otpChallenges"),
       email: v.string(),
       expiresAt: v.number(),
     }),
@@ -119,7 +162,7 @@ export const createOtpChallengeInternal = internalMutation({
         ok: false as const,
         code: "INVALID_EMAIL",
         error:
-          "Gunakan email mahasiswa ITS 10 digit NRP (contoh: 5025261001@student.its.ac.id).",
+          "Use a 10-digit NRP followed by @student.its.ac.id (e.g. 5025261001@student.its.ac.id).",
       };
     }
 
@@ -128,12 +171,26 @@ export const createOtpChallengeInternal = internalMutation({
       .withIndex("by_email", (q) => q.eq("email", normalized))
       .first();
 
-    if (args.mode === "login" && !existingUser) {
-      return {
-        ok: false as const,
-        code: "USER_NOT_FOUND",
-        error: "Akun ITS belum terdaftar. Silakan daftar terlebih dahulu.",
-      };
+    if (args.mode === "login") {
+      if (!existingUser) {
+        return {
+          ok: false as const,
+          code: "USER_NOT_FOUND",
+          error: "No account found for this ITS email. Please sign up first.",
+        };
+      }
+      if (
+        args.isDemoDelivery &&
+        (existingUser.isAdmin || existingUser.role === "admin") &&
+        Boolean(env.KOLEARA_ADMIN_KEY?.trim())
+      ) {
+        return {
+          ok: false as const,
+          code: "FORBIDDEN",
+          error:
+            "Admin accounts require verified email OTP delivery when KOLEARA_ADMIN_KEY is configured.",
+        };
+      }
     }
 
     if (args.mode === "signup") {
@@ -142,38 +199,51 @@ export const createOtpChallengeInternal = internalMutation({
         return {
           ok: false as const,
           code: "INVALID_NAME",
-          error: `Nama lengkap wajib 2–${MAX_NAME_LENGTH} karakter.`,
+          error: `Full name must be 2–${MAX_NAME_LENGTH} characters.`,
         };
       }
       if (existingUser) {
         return {
           ok: false as const,
           code: "EMAIL_EXISTS",
-          error: "Email mahasiswa ITS ini sudah terdaftar. Silakan login.",
+          error:
+            "This ITS student email is already registered. Please sign in instead.",
         };
       }
     }
 
     const now = Date.now();
-    const recent = await ctx.db
-      .query("otpChallenges")
-      .withIndex("by_email_and_createdAt", (q) => q.eq("email", normalized))
-      .order("desc")
-      .first();
+    const [recent, recentGlobal] = await Promise.all([
+      ctx.db
+        .query("otpChallenges")
+        .withIndex("by_email_and_createdAt", (q) => q.eq("email", normalized))
+        .order("desc")
+        .first(),
+      ctx.db.query("otpChallenges").order("desc").take(OTP_GLOBAL_MAX_PER_MINUTE),
+    ]);
 
     if (recent && now - recent.createdAt < OTP_COOLDOWN_MS && !recent.consumedAt) {
       const waitSec = Math.ceil((OTP_COOLDOWN_MS - (now - recent.createdAt)) / 1000);
       return {
         ok: false as const,
         code: "RATE_LIMITED",
-        error: `Tunggu ${waitSec} detik sebelum meminta kode OTP baru.`,
+        error: `Please wait ${waitSec}s before requesting another OTP code.`,
+      };
+    }
+
+    const oldestInWindow = recentGlobal[OTP_GLOBAL_MAX_PER_MINUTE - 1];
+    if (oldestInWindow && now - oldestInWindow.createdAt < OTP_COOLDOWN_MS) {
+      return {
+        ok: false as const,
+        code: "RATE_LIMITED",
+        error: "Too many OTP requests right now. Please try again in a minute.",
       };
     }
 
     const codeHash = await sha256Hex(`${normalized}:${args.code}`);
     const expiresAt = now + OTP_TTL_MS;
 
-    await ctx.db.insert("otpChallenges", {
+    const challengeId = await ctx.db.insert("otpChallenges", {
       email: normalized,
       codeHash,
       mode: args.mode,
@@ -185,7 +255,7 @@ export const createOtpChallengeInternal = internalMutation({
 
     return {
       ok: true as const,
-      data: { email: normalized, expiresAt },
+      data: { challengeId, email: normalized, expiresAt },
     };
   },
 });
@@ -219,12 +289,40 @@ export const requestEmailOtp = action({
       }
     | { ok: false; error: string; code?: string }
   > => {
-    const hasResend = Boolean(env.RESEND_API_KEY?.trim());
+    const hasResendKey = Boolean(env.RESEND_API_KEY?.trim());
+    const hasVerifiedFrom = isVerifiedResendFromConfigured();
     const allowDemo = isDemoFallbackAllowed();
-    const code = hasResend ? generateNumericOtp(6) : DEMO_OTP_CODE;
+
+    if (hasResendKey && !hasVerifiedFrom) {
+      return {
+        ok: false as const,
+        code: "EMAIL_NOT_CONFIGURED",
+        error:
+          "RESEND_FROM_EMAIL must be set to a verified sender domain (onboarding@resend.dev cannot deliver to @student.its.ac.id).",
+      };
+    }
+
+    const useResend = hasResendKey && hasVerifiedFrom;
+    if (!useResend && !allowDemo) {
+      return {
+        ok: false as const,
+        code: "EMAIL_NOT_CONFIGURED",
+        error:
+          "Email OTP service is not configured. Set RESEND_API_KEY + RESEND_FROM_EMAIL (or KOLEARA_ALLOW_DEMO_OTP=true in development).",
+      };
+    }
+
+    const code = useResend ? generateNumericOtp(6) : DEMO_OTP_CODE;
 
     const created:
-      | { ok: true; data: { email: string; expiresAt: number } }
+      | {
+          ok: true;
+          data: {
+            challengeId: Id<"otpChallenges">;
+            email: string;
+            expiresAt: number;
+          };
+        }
       | { ok: false; error: string; code?: string } = await ctx.runMutation(
       internal.auth.createOtpChallengeInternal,
       {
@@ -232,6 +330,7 @@ export const requestEmailOtp = action({
         mode: args.mode,
         name: args.name,
         code,
+        isDemoDelivery: !useResend,
       },
     );
 
@@ -239,7 +338,7 @@ export const requestEmailOtp = action({
       return created;
     }
 
-    if (hasResend) {
+    if (useResend) {
       const emailPayload = buildOtpEmailHtml({
         code,
         mode: args.mode,
@@ -253,12 +352,15 @@ export const requestEmailOtp = action({
           text: emailPayload.text,
         });
       if (!sent.sent) {
+        await ctx.runMutation(internal.auth.deleteFailedOtpChallengeInternal, {
+          challengeId: created.data.challengeId,
+        });
         return {
           ok: false as const,
           code: "EMAIL_DELIVERY_FAILED",
           error:
             sent.error ??
-            "Gagal mengirim email OTP ke alamat ITS. Coba lagi beberapa saat.",
+            "Failed to send OTP email to your ITS address. Please try again shortly.",
         };
       }
       return {
@@ -268,14 +370,6 @@ export const requestEmailOtp = action({
           expiresAt: created.data.expiresAt,
           delivery: "resend" as const,
         },
-      };
-    }
-
-    if (!allowDemo) {
-      return {
-        ok: false as const,
-        code: "EMAIL_NOT_CONFIGURED",
-        error: "Layanan email OTP belum dikonfigurasi pada server.",
       };
     }
 
@@ -306,7 +400,7 @@ export const verifyEmailOtp = mutation({
         ok: false as const,
         code: "INVALID_EMAIL",
         error:
-          "Gunakan email mahasiswa ITS 10 digit NRP (contoh: 5025261001@student.its.ac.id).",
+          "Use a 10-digit NRP followed by @student.its.ac.id (e.g. 5025261001@student.its.ac.id).",
       };
     }
 
@@ -315,41 +409,65 @@ export const verifyEmailOtp = mutation({
       return {
         ok: false as const,
         code: "INVALID_OTP",
-        error: "Kode OTP harus berupa 6 digit angka.",
+        error: "OTP code must be 6 digits.",
       };
     }
 
     const now = Date.now();
-    const challenge = await ctx.db
-      .query("otpChallenges")
-      .withIndex("by_email_and_createdAt", (q) => q.eq("email", normalized))
-      .order("desc")
-      .first();
+    const [challenge, existing] = await Promise.all([
+      ctx.db
+        .query("otpChallenges")
+        .withIndex("by_email_and_createdAt", (q) => q.eq("email", normalized))
+        .order("desc")
+        .first(),
+      ctx.db
+        .query("users")
+        .withIndex("by_email", (q) => q.eq("email", normalized))
+        .first(),
+    ]);
 
-    const hasResend = Boolean(env.RESEND_API_KEY?.trim());
+    const useResend =
+      Boolean(env.RESEND_API_KEY?.trim()) && isVerifiedResendFromConfigured();
+    const isAdminTarget = Boolean(
+      existing && (existing.isAdmin || existing.role === "admin"),
+    );
+    const adminKeyConfigured = Boolean(env.KOLEARA_ADMIN_KEY?.trim());
+
+    if (!useResend && isAdminTarget && adminKeyConfigured) {
+      return {
+        ok: false as const,
+        code: "FORBIDDEN",
+        error:
+          "Admin login via demo OTP is disabled when KOLEARA_ADMIN_KEY is configured.",
+      };
+    }
+
     const allowDemoShortcut =
-      !hasResend && isDemoFallbackAllowed() && otpTrimmed === DEMO_OTP_CODE;
+      !useResend &&
+      isDemoFallbackAllowed() &&
+      !(isAdminTarget && adminKeyConfigured) &&
+      otpTrimmed === DEMO_OTP_CODE;
 
     if (!allowDemoShortcut) {
       if (!challenge || challenge.consumedAt) {
         return {
           ok: false as const,
           code: "OTP_NOT_FOUND",
-          error: "Kode OTP tidak ditemukan atau sudah digunakan. Minta kode baru.",
+          error: "OTP code not found or already used. Request a new code.",
         };
       }
       if (challenge.expiresAt <= now) {
         return {
           ok: false as const,
           code: "OTP_EXPIRED",
-          error: "Kode OTP sudah kedaluwarsa. Silakan minta kode baru.",
+          error: "OTP code has expired. Please request a new code.",
         };
       }
       if (challenge.attempts >= OTP_MAX_ATTEMPTS) {
         return {
           ok: false as const,
           code: "OTP_LOCKED",
-          error: "Terlalu banyak percobaan OTP gagal. Silakan minta kode baru.",
+          error: "Too many failed OTP attempts. Please request a new code.",
         };
       }
 
@@ -361,7 +479,7 @@ export const verifyEmailOtp = mutation({
         return {
           ok: false as const,
           code: "INVALID_OTP",
-          error: "Kode OTP tidak cocok. Periksa kembali email ITS Anda.",
+          error: "Incorrect OTP code. Please check your ITS email.",
         };
       }
 
@@ -369,11 +487,6 @@ export const verifyEmailOtp = mutation({
     } else if (challenge && !challenge.consumedAt) {
       await ctx.db.patch("otpChallenges", challenge._id, { consumedAt: now });
     }
-
-    const existing = await ctx.db
-      .query("users")
-      .withIndex("by_email", (q) => q.eq("email", normalized))
-      .first();
 
     let userDoc = existing;
     const nrp = extractNrpFromItsEmail(normalized);
@@ -384,7 +497,7 @@ export const verifyEmailOtp = mutation({
         return {
           ok: false as const,
           code: "USER_NOT_FOUND",
-          error: "Akun belum terdaftar. Silakan daftar terlebih dahulu.",
+          error: "Account not found. Please sign up first.",
         };
       }
       if (!userDoc.nrp && nrp) {
@@ -400,14 +513,15 @@ export const verifyEmailOtp = mutation({
         return {
           ok: false as const,
           code: "INVALID_NAME",
-          error: `Nama lengkap wajib 2–${MAX_NAME_LENGTH} karakter.`,
+          error: `Full name must be 2–${MAX_NAME_LENGTH} characters.`,
         };
       }
       if (userDoc) {
         return {
           ok: false as const,
           code: "EMAIL_EXISTS",
-          error: "Email mahasiswa ITS ini sudah terdaftar. Silakan login.",
+          error:
+            "This ITS student email is already registered. Please sign in instead.",
         };
       }
 
@@ -429,7 +543,7 @@ export const verifyEmailOtp = mutation({
       return {
         ok: false as const,
         code: "USER_NOT_FOUND",
-        error: "Gagal memuat akun pengguna.",
+        error: "Unable to load user account.",
       };
     }
 
@@ -437,12 +551,18 @@ export const verifyEmailOtp = mutation({
     const tokenHash = await sha256Hex(sessionToken);
     const expiresAt = now + SESSION_TTL_MS;
 
-    await ctx.db.insert("sessions", {
+    const sessionId = await ctx.db.insert("sessions", {
       tokenHash,
       userId: userDoc.appId,
       expiresAt,
       createdAt: now,
     });
+
+    await ctx.scheduler.runAt(
+      expiresAt,
+      internal.auth.revokeExpiredSession,
+      { sessionId },
+    );
 
     const mappedUser = await mapUserDoc(ctx, userDoc, { includePrivate: true });
 
@@ -497,7 +617,7 @@ export const updateOnboardingProfile = mutation({
       return {
         ok: false as const,
         code: "UNAUTHORIZED",
-        error: "Silakan login terlebih dahulu.",
+        error: "Please sign in first.",
       };
     }
 
@@ -506,7 +626,7 @@ export const updateOnboardingProfile = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Nama departemen wajib 2–80 karakter.",
+        error: "Department name must be 2–80 characters.",
       };
     }
 
@@ -515,7 +635,7 @@ export const updateOnboardingProfile = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: waCheck.error ?? "Nomor WhatsApp tidak valid.",
+        error: waCheck.error ?? "Invalid WhatsApp number.",
       };
     }
 
@@ -524,7 +644,7 @@ export const updateOnboardingProfile = mutation({
       return {
         ok: false as const,
         code: "INVALID_NAME",
-        error: `Nama lengkap wajib 2–${MAX_NAME_LENGTH} karakter.`,
+        error: `Full name must be 2–${MAX_NAME_LENGTH} characters.`,
       };
     }
 
@@ -538,7 +658,7 @@ export const updateOnboardingProfile = mutation({
       return {
         ok: false as const,
         code: "INVALID_INPUT",
-        error: "Angkatan harus berupa tahun bulat antara 2015–2035.",
+        error: "Cohort year must be an integer between 2015 and 2035.",
       };
     }
 
@@ -557,7 +677,7 @@ export const updateOnboardingProfile = mutation({
       return {
         ok: false as const,
         code: "USER_NOT_FOUND",
-        error: "Gagal menyimpan profil pengguna.",
+        error: "Failed to save profile.",
       };
     }
 
@@ -572,12 +692,14 @@ export const getMyPayoutAccount = query({
   args: {
     sessionToken: v.optional(v.string()),
     actorUserId: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.union(tutorPayoutAccountObjectValidator, v.null()),
   handler: async (ctx, args) => {
     const actor = await resolveActorUser(ctx, {
       sessionToken: args.sessionToken,
       fallbackUserId: args.actorUserId,
+      nowMs: args.nowMs,
     });
     if (!actor) return null;
 
@@ -688,201 +810,6 @@ export const upsertMyPayoutAccount = mutation({
         accountNumber,
         updatedAt: now,
       },
-    };
-  },
-});
-
-// Backward-compatible demo OTP endpoints (still used by legacy demo UI & tests)
-export const requestDemoOtp = mutation({
-  args: {
-    email: v.string(),
-    mode: v.union(v.literal("login"), v.literal("signup")),
-    name: v.optional(v.string()),
-  },
-  returns: serviceResultValidator(
-    v.object({
-      email: v.string(),
-      demoOtp: v.string(),
-    }),
-  ),
-  handler: async (ctx, args) => {
-    if (!isDemoFallbackAllowed()) {
-      return {
-        ok: false as const,
-        code: "DEMO_DISABLED",
-        error: "Mode OTP demo dinonaktifkan. Gunakan requestEmailOtp.",
-      };
-    }
-
-    const normalized = normalizeItsEmail(args.email);
-    if (!normalized) {
-      return {
-        ok: false as const,
-        code: "INVALID_EMAIL",
-        error: "ITS student email is required.",
-      };
-    }
-    if (!ITS_STUDENT_EMAIL_REGEX.test(normalized)) {
-      return {
-        ok: false as const,
-        code: "INVALID_EMAIL",
-        error:
-          "Use a 10-digit NRP followed by @student.its.ac.id (e.g. 5025261001@student.its.ac.id).",
-      };
-    }
-
-    const existing = await ctx.db
-      .query("users")
-      .withIndex("by_email", (q) => q.eq("email", normalized))
-      .first();
-
-    if (args.mode === "login") {
-      if (!existing) {
-        return {
-          ok: false as const,
-          code: "USER_NOT_FOUND",
-          error:
-            "No account found for this ITS email. Pick a demo profile or sign up.",
-        };
-      }
-      return {
-        ok: true as const,
-        data: { email: normalized, demoOtp: DEMO_OTP_CODE },
-      };
-    }
-
-    const trimmedName = (args.name ?? "").trim();
-    if (trimmedName.length < 2 || trimmedName.length > MAX_NAME_LENGTH) {
-      return {
-        ok: false as const,
-        code: "INVALID_NAME",
-        error: `Full name must be 2–${MAX_NAME_LENGTH} characters.`,
-      };
-    }
-
-    if (existing) {
-      return {
-        ok: false as const,
-        code: "EMAIL_EXISTS",
-        error:
-          "This ITS student email is already registered. Please sign in instead.",
-      };
-    }
-
-    return {
-      ok: true as const,
-      data: { email: normalized, demoOtp: DEMO_OTP_CODE },
-    };
-  },
-});
-
-export const verifyDemoOtp = mutation({
-  args: {
-    email: v.string(),
-    otp: v.string(),
-    mode: v.union(v.literal("login"), v.literal("signup")),
-    name: v.optional(v.string()),
-  },
-  returns: serviceResultValidator(userObjectValidator),
-  handler: async (ctx, args) => {
-    if (!isDemoFallbackAllowed()) {
-      return {
-        ok: false as const,
-        code: "DEMO_DISABLED",
-        error: "Mode OTP demo dinonaktifkan. Gunakan verifyEmailOtp.",
-      };
-    }
-
-    const normalized = normalizeItsEmail(args.email);
-    if (!normalized || !ITS_STUDENT_EMAIL_REGEX.test(normalized)) {
-      return {
-        ok: false as const,
-        code: "INVALID_EMAIL",
-        error:
-          "Use a 10-digit NRP followed by @student.its.ac.id (e.g. 5025261001@student.its.ac.id).",
-      };
-    }
-
-    const otpTrimmed = args.otp.trim();
-    if (!otpTrimmed || otpTrimmed !== DEMO_OTP_CODE) {
-      return {
-        ok: false as const,
-        code: "INVALID_OTP",
-        error: `Invalid demo OTP code. Use ${DEMO_OTP_CODE}.`,
-      };
-    }
-
-    const trimmedName = (args.name ?? "").trim();
-    if (
-      args.mode === "signup" &&
-      (trimmedName.length < 2 || trimmedName.length > MAX_NAME_LENGTH)
-    ) {
-      return {
-        ok: false as const,
-        code: "INVALID_NAME",
-        error: `Full name must be 2–${MAX_NAME_LENGTH} characters.`,
-      };
-    }
-
-    const existing = await ctx.db
-      .query("users")
-      .withIndex("by_email", (q) => q.eq("email", normalized))
-      .first();
-
-    const nrp = extractNrpFromItsEmail(normalized);
-    const cohortYear = nrp ? extractCohortYearFromNrp(nrp) : undefined;
-
-    if (args.mode === "login") {
-      if (!existing) {
-        return {
-          ok: false as const,
-          code: "USER_NOT_FOUND",
-          error: "Demo account not found. Please sign up first.",
-        };
-      }
-      return {
-        ok: true as const,
-        data: await mapUserDoc(ctx, existing, { includePrivate: true }),
-      };
-    }
-
-    if (existing) {
-      return {
-        ok: false as const,
-        code: "EMAIL_EXISTS",
-        error:
-          "This ITS student email is already registered. Please sign in instead.",
-      };
-    }
-
-    const now = Date.now();
-    const appId = `user-learner-${nrp ?? now.toString(36)}`;
-    const insertedId = await ctx.db.insert("users", {
-      appId,
-      email: normalized,
-      name: trimmedName,
-      role: "learner",
-      nrp,
-      cohortYear,
-      preferredLanguage: "id",
-      createdAt: now,
-    });
-    const inserted = await ctx.db.get("users", insertedId);
-
-    return {
-      ok: true as const,
-      data: inserted
-        ? await mapUserDoc(ctx, inserted, { includePrivate: true })
-        : {
-            id: appId,
-            email: normalized,
-            name: trimmedName,
-            role: "learner" as const,
-            nrp,
-            cohortYear,
-            preferredLanguage: "id" as const,
-            createdAt: now,
-          },
     };
   },
 });

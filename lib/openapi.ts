@@ -89,7 +89,7 @@ export const REST_ENDPOINTS_CATALOG: RestEndpointDoc[] = [
     method: "POST",
     pathTemplate: "/api/auth/request-otp",
     openApiPath: "/api/auth/request-otp",
-    convexFunction: "auth:requestDemoOtp (MUTATION)",
+    convexFunction: "auth:requestEmailOtp (ACTION)",
     summary: "Validasi email mahasiswa ITS & minta kode OTP 6 digit",
     description:
       "Memvalidasi format wajib `10 digit NRP@student.its.ac.id` dan mengirim kode OTP (`123456` pada mode demo).",
@@ -146,7 +146,7 @@ export const REST_ENDPOINTS_CATALOG: RestEndpointDoc[] = [
     method: "POST",
     pathTemplate: "/api/auth/verify-otp",
     openApiPath: "/api/auth/verify-otp",
-    convexFunction: "auth:verifyDemoOtp (MUTATION)",
+    convexFunction: "auth:verifyEmailOtp (MUTATION)",
     summary: "Verifikasi kode OTP untuk login atau registrasi akun ITS",
     description:
       "Memverifikasi kode OTP 6 digit (`123456`). Jika `mode = signup`, otomatis membuat user baru dengan role `learner`.",
@@ -1863,7 +1863,7 @@ export const REST_ENDPOINTS_CATALOG: RestEndpointDoc[] = [
       data: {
         mode: "static_qris",
         merchantName: "KOLEARA ITS",
-        qrisImageUrl: "/qris-koleara.png",
+        qrisImageUrl: "/qris-koleara.svg",
         midtransEnabled: false,
       },
     },

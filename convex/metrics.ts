@@ -7,6 +7,7 @@ export const getPilotMetrics = query({
   args: {
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
   },
   returns: v.object({
     totalUsers: v.number(),
@@ -38,6 +39,7 @@ export const getPilotMetrics = query({
     const admin = await isAdminRequestAuthorized(ctx, {
       sessionToken: args.sessionToken,
       adminKey: args.adminKey,
+      nowMs: args.nowMs,
     });
     if (!admin.authorized) {
       return computePilotMetrics({

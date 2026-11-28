@@ -139,6 +139,7 @@ export const bookingObjectValidator = v.object({
   startAt: v.number(),
   durationMinutes: v.literal(60),
   sessionCount: v.optional(v.union(v.literal(1), v.literal(4))),
+  completedSessionsCount: v.optional(v.number()),
   price: v.number(),
   meetingMode: v.optional(meetingModeValidator),
   brief: v.optional(v.string()),
@@ -233,9 +234,11 @@ export function serviceResultValidator<T extends ReturnType<typeof v.object>>(
 export {
   constantTimeStringEqual,
   DEMO_OTP_CODE,
+  escapeHtml,
   evaluateCancellationRefund,
   extractCohortYearFromNrp,
   extractNrpFromItsEmail,
+  isSafeHttpsUrl,
   ITS_STUDENT_EMAIL_REGEX,
   MAX_BIO_LENGTH,
   MAX_BRIEF_LENGTH,
@@ -246,6 +249,7 @@ export {
   MAX_TOPIC_LENGTH,
   normalizeItsEmail,
   sanitizeProofFileName,
+  validateMeetingLinkOrLocation,
   validateWhatsappNumber,
 } from "../lib/validators";
 
@@ -253,18 +257,4 @@ export const SAFE_APP_ID_REGEX = /^[a-zA-Z0-9_-]{3,80}$/;
 
 export function isValidAppId(value: string): boolean {
   return SAFE_APP_ID_REGEX.test(value);
-}
-
-export function isAdminAuthorized(
-  providedKey?: string,
-  expectedKey?: string,
-): boolean {
-  const expected = (expectedKey ?? process.env.KOLEARA_ADMIN_KEY)?.trim();
-  if (!expected) return true;
-  if (!providedKey || providedKey.length !== expected.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < expected.length; i++) {
-    mismatch |= expected.charCodeAt(i) ^ providedKey.charCodeAt(i);
-  }
-  return mismatch === 0;
 }

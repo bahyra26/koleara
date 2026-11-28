@@ -6,7 +6,6 @@ import type {
 } from "@/lib/contracts";
 import {
   createSyntheticId,
-  getConvexMutationHandlers,
   getDemoStateSnapshot,
   updateDemoState,
 } from "@/lib/mock/store";
@@ -23,7 +22,6 @@ export const chatService = {
       code: "USER_NOT_FOUND",
       error: "Sesi demo tidak ditemukan.",
     };
-    let resolvedId: string | undefined;
 
     updateDemoState((prev) => {
       const learner = prev.users.find((u) => u.id === learnerId);
@@ -52,7 +50,6 @@ export const chatService = {
         (c) => c.learnerId === learnerId && c.tutorId === tutorId
       );
       if (existing) {
-        resolvedId = existing.id;
         result = { ok: true, data: existing };
         return prev;
       }
@@ -63,21 +60,12 @@ export const chatService = {
         tutorId,
         lastMessageAt: Date.now(),
       };
-      resolvedId = conversation.id;
       result = { ok: true, data: conversation };
       return {
         ...prev,
         conversations: [conversation, ...prev.conversations],
       };
     });
-
-    if (resolvedId) {
-      getConvexMutationHandlers()?.getOrCreateConversation({
-        appId: resolvedId,
-        learnerId,
-        tutorId,
-      });
-    }
 
     return result;
   },
@@ -166,7 +154,6 @@ export const chatService = {
       code: "CONVERSATION_NOT_FOUND",
       error: "Percakapan tidak ditemukan.",
     };
-    let createdMessage: Message | null = null;
 
     updateDemoState((prev) => {
       const conversation = prev.conversations.find(
@@ -197,7 +184,6 @@ export const chatService = {
         content: trimmed,
         createdAt: now,
       };
-      createdMessage = message;
       result = { ok: true, data: message };
       return {
         ...prev,
@@ -207,16 +193,6 @@ export const chatService = {
         ),
       };
     });
-
-    if (createdMessage) {
-      const msg: Message = createdMessage;
-      getConvexMutationHandlers()?.sendMessage({
-        appId: msg.id,
-        conversationId: msg.conversationId,
-        senderId: msg.senderId,
-        content: msg.content ?? trimmed,
-      });
-    }
 
     return result;
   },
@@ -239,7 +215,6 @@ export const chatService = {
       code: "CONVERSATION_NOT_FOUND",
       error: "Percakapan tidak ditemukan.",
     };
-    let didMark = false;
 
     updateDemoState((prev) => {
       const conversation = prev.conversations.find(
@@ -268,7 +243,6 @@ export const chatService = {
           !m.readAt
       );
       if (!hasUnread) return prev;
-      didMark = true;
 
       const now = Date.now();
       return {
@@ -282,13 +256,6 @@ export const chatService = {
         ),
       };
     });
-
-    if (didMark) {
-      getConvexMutationHandlers()?.markRead({
-        conversationId,
-        readerId: cleanReaderId,
-      });
-    }
 
     return result;
   },
