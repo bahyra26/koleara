@@ -66,8 +66,8 @@ function HeaderBar({
           aria-label="Main navigation"
           className={
             isGuest
-              ? "site-navigation hidden items-center gap-6 md:flex"
-              : "hidden min-w-0 items-center gap-5 lg:gap-7 md:flex"
+              ? "site-navigation hidden shrink-0 items-center gap-6 md:flex"
+              : "hidden shrink-0 items-center gap-4 lg:gap-7 md:flex"
           }
         >
           {navItems.map((item) => {
@@ -105,7 +105,7 @@ function HeaderBar({
           className={
             isGuest
               ? "site-auth hidden shrink-0 items-center gap-3 md:flex"
-              : "hidden shrink-0 items-center gap-3 lg:gap-4 md:flex"
+              : "hidden min-w-0 items-center gap-3 lg:gap-4 md:flex"
           }
         >
           {rightSlot}
@@ -183,7 +183,7 @@ export function Header() {
           <>
             <Link
               href="/chat"
-              className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap px-2 text-[15px] font-medium text-[#285B7B] transition-colors hover:text-[#3979A5]"
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-2 text-[15px] font-medium text-[#285B7B] transition-colors hover:text-[#3979A5]"
             >
               <span>Chat</span>
               {totalUnread > 0 ? (
@@ -194,15 +194,15 @@ export function Header() {
             </Link>
             <Link
               href="/onboarding"
-              className="inline-flex min-h-11 max-w-[140px] items-center truncate text-[14px] font-medium text-[#5B686D] hover:text-[#3979A5]"
-              title="Edit profile"
+              className="inline-flex min-h-11 min-w-0 max-w-[180px] items-center text-[14px] font-medium text-[#5B686D] transition-colors hover:text-[#3979A5] lg:max-w-[280px] xl:max-w-[340px]"
+              title={`${user.name} — Edit profile`}
             >
-              {user.name}
+              <span className="block truncate">{user.name}</span>
             </Link>
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center whitespace-nowrap rounded-[14px] border border-[#D89B9B] px-5 py-2 text-[15px] font-semibold text-[#262626] transition-colors hover:bg-[#F8EEEE]"
+              className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-[14px] border border-[#D89B9B] px-5 py-2 text-[15px] font-semibold text-[#262626] transition-colors hover:bg-[#F8EEEE]"
             >
               Logout
             </button>
@@ -289,11 +289,11 @@ export function Header() {
                   <Link
                     href="/chat"
                     onClick={() => setMenuOpenPath(null)}
-                    className="inline-flex min-h-11 items-center justify-between rounded-xl px-3 text-[15px] font-medium text-[#285B7B]"
+                    className="inline-flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 text-[15px] font-medium text-[#285B7B]"
                   >
-                    <span>Chat ({user.name})</span>
+                    <span className="min-w-0 truncate">Chat ({user.name})</span>
                     {totalUnread > 0 ? (
-                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#D99C9C] px-1.5 text-[11px] font-semibold text-white tabular-nums">
+                      <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#D99C9C] px-1.5 text-[11px] font-semibold text-white tabular-nums">
                         {totalUnread}
                       </span>
                     ) : null}

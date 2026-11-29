@@ -297,9 +297,23 @@ export function TutorChatModal({
               type="submit"
               disabled={draft.trim().length === 0 || sending}
               aria-label="Send message"
-              className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl px-2 text-sm font-semibold text-[#263238] transition-colors hover:bg-[#EAF2F7] disabled:cursor-not-allowed disabled:opacity-40"
+              className="group inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl px-2.5 text-[#263238] transition-[background-color,color,transform] duration-150 hover:bg-[#EAF2F7] hover:text-[#3979A5] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
             >
-              Send
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="transition-transform duration-150 group-hover:translate-x-0.5"
+              >
+                <path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" />
+                <path d="M6 12h16" />
+              </svg>
             </button>
           </form>
         </div>
@@ -518,10 +532,27 @@ export function TutorPaymentConfirmModal({
           {submitting ? "Creating Booking..." : "Pay Now"}
         </button>
 
-        <p className="mt-3.5 text-center text-[12px] leading-relaxed text-[#6C777C]">
-          Payment is held safely by KOLEARA and released to the tutor only after
-          the session ends.
-        </p>
+        <div className="mt-3.5 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#6C777C]">
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="mt-0.5 shrink-0 text-[#4EA17E]"
+          >
+            <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+          <p>
+            Payment is held safely by KOLEARA and released to the tutor only
+            after the session ends.
+          </p>
+        </div>
       </div>
     </DialogShell>
   );

@@ -528,16 +528,48 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
                 <button
                   type="button"
                   onClick={handleBookSession}
-                  className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[13px] bg-[#3979A5] px-5 py-2.5 text-[14px] font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-[#4387B6] active:translate-y-px"
+                  className="group inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[13px] bg-[#3979A5] px-5 py-2.5 text-[14px] font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-[#4387B6] active:translate-y-px"
                 >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5"
+                  >
+                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+                  </svg>
                   <span>Book Session</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleChatFirst}
-                  className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[13px] border border-[#7AA2BD] bg-transparent px-5 py-2.5 text-[14px] font-medium text-white transition-[background-color,transform] duration-150 hover:bg-white/8 active:translate-y-px"
+                  className="group inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[13px] border border-[#7AA2BD] bg-transparent px-5 py-2.5 text-[14px] font-medium text-white transition-[background-color,transform] duration-150 hover:bg-white/8 active:translate-y-px"
                 >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="shrink-0 transition-transform duration-150 group-hover:-rotate-6"
+                  >
+                    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+                    <path d="M8 12h.01" />
+                    <path d="M12 12h.01" />
+                    <path d="M16 12h.01" />
+                  </svg>
                   <span>Chat First</span>
                 </button>
               </div>
@@ -553,6 +585,21 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
             ) : null}
 
             <div className="mt-5 flex items-start gap-2.5 text-[11.5px] leading-relaxed text-white/80">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="mt-0.5 shrink-0 text-[#B8D7EC]"
+              >
+                <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
               <p>
                 Payment is held safely by KOLEARA and released to the tutor only
                 after the session is confirmed complete.

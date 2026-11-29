@@ -66,8 +66,27 @@ export function MessageInput({ placeholder, onSend }: MessageInputProps) {
           onKeyDown={handleKeyDown}
           className="flex-1 resize-none rounded-xl border border-[#7A8E9B] bg-white px-3.5 py-2.5 text-sm text-[#263238] placeholder:text-[#5C6B73] focus:border-[#285B7B]"
         />
-        <Button type="submit" disabled={text.trim().length === 0 || sending}>
-          {sending ? "Sending..." : "Send"}
+        <Button
+          type="submit"
+          disabled={text.trim().length === 0 || sending}
+          className="group gap-2"
+        >
+          <span>{sending ? "Sending..." : "Send"}</span>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+          >
+            <path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" />
+            <path d="M6 12h16" />
+          </svg>
         </Button>
       </div>
       <p className="mt-1.5 text-[11px] text-[#4A5960]">
