@@ -440,6 +440,67 @@ export const seedDatabase = internalMutation({
   },
 });
 
+async function syncExistingCatalogAndSeedTutors(ctx: MutationCtx): Promise<boolean> {
+  let updated = false;
+
+  for (const course of INITIAL_COURSES) {
+    const existing = await ctx.db
+      .query("courses")
+      .withIndex("by_appId", (q) => q.eq("appId", course.appId))
+      .first();
+    if (!existing) {
+      await ctx.db.insert("courses", course);
+      updated = true;
+      continue;
+    }
+
+    const needsSync =
+      !existing.aliases ||
+      existing.aliases.length === 0 ||
+      existing.topics.length !== course.topics.length ||
+      existing.topics[0] !== course.topics[0];
+
+    if (needsSync) {
+      await ctx.db.patch("courses", existing._id, {
+        code: course.code,
+        name: course.name,
+        description: course.description,
+        aliases: course.aliases,
+        topics: course.topics,
+      });
+      updated = true;
+    }
+  }
+
+  for (const tutor of INITIAL_TUTORS) {
+    const existing = await ctx.db
+      .query("tutors")
+      .withIndex("by_appId", (q) => q.eq("appId", tutor.appId))
+      .first();
+    if (!existing) continue;
+
+    const hasLegacyDummyTag = existing.bio.includes("(data contoh)");
+    const missingMetadata =
+      !existing.location || !existing.languages || existing.languages.length === 0;
+
+    if (hasLegacyDummyTag || missingMetadata) {
+      await ctx.db.patch("tutors", existing._id, {
+        bio: tutor.bio,
+        topics: tutor.topics,
+        location: existing.location ?? tutor.location,
+        campusSpots: existing.campusSpots ?? tutor.campusSpots,
+        languages:
+          existing.languages && existing.languages.length > 0
+            ? existing.languages
+            : tutor.languages,
+      });
+      updated = true;
+    }
+  }
+
+  return updated;
+}
+
 export const ensureSeeded = mutation({
   args: {},
   returns: v.object({ seeded: v.boolean() }),
@@ -468,7 +529,7 @@ export const ensureSeeded = mutation({
       return { seeded: true };
     }
 
-    let patched = false;
+    let patched = await syncExistingCatalogAndSeedTutors(ctx);
     if (!existingConfig) {
       await ctx.db.insert("paymentConfigs", {
         key: "default",

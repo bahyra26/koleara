@@ -603,15 +603,60 @@ export const loginAdminWithKey = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const expectedKey = env.KOLEARA_ADMIN_KEY?.trim();
+    const lockoutBucketEmail = "admin-key-lockout@student.its.ac.id";
 
     if (expectedKey) {
+      const recentAttempt = await ctx.db
+        .query("otpChallenges")
+        .withIndex("by_email_and_createdAt", (q) =>
+          q.eq("email", lockoutBucketEmail),
+        )
+        .order("desc")
+        .first();
+
+      const activeLockWindow =
+        recentAttempt &&
+        !recentAttempt.consumedAt &&
+        recentAttempt.expiresAt > now
+          ? recentAttempt
+          : null;
+
+      if (activeLockWindow && activeLockWindow.attempts >= OTP_MAX_ATTEMPTS) {
+        return {
+          ok: false as const,
+          code: "RATE_LIMITED",
+          error:
+            "Too many failed admin key attempts. Please wait 10 minutes before trying again.",
+        };
+      }
+
       const provided = args.adminKey?.trim() ?? "";
       if (!provided || !constantTimeStringEqual(provided, expectedKey)) {
+        if (activeLockWindow) {
+          await ctx.db.patch("otpChallenges", activeLockWindow._id, {
+            attempts: activeLockWindow.attempts + 1,
+          });
+        } else {
+          await ctx.db.insert("otpChallenges", {
+            email: lockoutBucketEmail,
+            codeHash: "admin-key-lockout",
+            mode: "login",
+            expiresAt: now + OTP_TTL_MS,
+            attempts: 1,
+            createdAt: now,
+          });
+        }
         return {
           ok: false as const,
           code: "UNAUTHORIZED",
           error: "Invalid admin access key (KOLEARA_ADMIN_KEY).",
         };
+      }
+
+      if (activeLockWindow) {
+        await ctx.db.patch("otpChallenges", activeLockWindow._id, {
+          consumedAt: now,
+        });
       }
     } else if (!isDemoFallbackAllowed()) {
       return {

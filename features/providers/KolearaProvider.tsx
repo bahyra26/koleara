@@ -161,9 +161,13 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
   const updateOnboardingMutation = useMutation(api.auth.updateOnboardingProfile);
   const generateUploadUrlMutation = useMutation(api.storage.generateUploadUrl);
 
-  // Ensure initial course/catalog seed exists on fresh Convex deployment
+  // Ensure initial course/catalog seed (and legacy catalog migration) exists on Convex deployment
   useEffect(() => {
-    if (courses !== undefined && courses.length === 0 && !seedAttemptedRef.current) {
+    const needsCatalogSync =
+      courses !== undefined &&
+      (courses.length === 0 ||
+        courses.some((c) => !c.aliases || c.aliases.length === 0));
+    if (needsCatalogSync && !seedAttemptedRef.current) {
       seedAttemptedRef.current = true;
       ensureSeeded({}).catch(() => {
         seedAttemptedRef.current = false;

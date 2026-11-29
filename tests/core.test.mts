@@ -48,6 +48,7 @@ import {
 import {
   getMe,
   getUserById,
+  loginAdminWithKey,
   revokeExpiredSession,
   updateOnboardingProfile,
   verifyEmailOtp,
@@ -2287,6 +2288,63 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
         })
       );
       assert.equal(hugeWebhook.status, 413);
+
+      // 6. loginAdminWithKey locks out after 5 wrong keys, and ensureSeeded upgrades stale legacy seed rows
+      for (let i = 1; i <= 5; i += 1) {
+        const badAdmin = await invokeConvex<
+          Record<string, unknown>,
+          { ok: boolean; code?: string }
+        >(loginAdminWithKey, ctx, { adminKey: `wrong-${i}` });
+        assert.equal(badAdmin.ok, false);
+        assert.equal(badAdmin.code, "UNAUTHORIZED");
+      }
+      const lockedAdmin = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(loginAdminWithKey, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(lockedAdmin.ok, false);
+      assert.equal(lockedAdmin.code, "RATE_LIMITED");
+
+      // Legacy seed upgrade: 6-topic course without aliases & tutor with "(data contoh)" upgraded in place
+      const legacyCtx = createMockConvexCtx().ctx;
+      const staleCourseId = await legacyCtx.db.insert("courses", {
+        appId: "course-kalkulus-1",
+        code: "KM234101",
+        name: "Kalkulus 1",
+        description: "Old",
+        topics: ["Limit & Kekontinuan", "Turunan"],
+      });
+      const staleTutorId = await legacyCtx.db.insert("tutors", {
+        appId: "tutor-nadia",
+        userId: "user-tutor-1",
+        name: "Nadia Putri",
+        department: "Matematika",
+        cohort: 2023,
+        bio: "Asisten dosen Kalkulus 1 (data contoh).",
+        courseIds: ["course-kalkulus-1"],
+        topics: ["Turunan"],
+        hourlyRate: 45000,
+        verified: true,
+        completedSessions: 7,
+        slots: ["Rabu 19:00 WIB"],
+      });
+
+      const upgraded = await invokeConvex<
+        Record<string, unknown>,
+        { seeded: boolean }
+      >(ensureSeeded, legacyCtx, {});
+      assert.equal(upgraded.seeded, true);
+
+      const patchedCourse = await legacyCtx.db.get("courses", staleCourseId);
+      assert.equal((patchedCourse?.topics as string[]).length, 8);
+      assert.deepEqual(patchedCourse?.aliases, ["Calculus 1", "Kalkulus Dasar"]);
+
+      const patchedTutor = await legacyCtx.db.get("tutors", staleTutorId);
+      assert.equal(
+        String(patchedTutor?.bio).includes("(data contoh)"),
+        false
+      );
+      assert.equal(patchedTutor?.completedSessions, 7);
     } finally {
       if (prevAllowDemo === undefined) delete process.env.KOLEARA_ALLOW_DEMO_OTP;
       else process.env.KOLEARA_ALLOW_DEMO_OTP = prevAllowDemo;
