@@ -35,6 +35,7 @@ function TutorSearchContent({
     maxBudgetRaw: "",
     scheduleQuery: "",
     location: "",
+    language: "",
   });
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
@@ -44,13 +45,14 @@ function TutorSearchContent({
       ? Number.parseInt(filters.maxBudgetRaw.trim(), 10)
       : null;
 
-  const { courses, topics, results } = useTutorSearch({
+  const { hydrated, courses, topics, results } = useTutorSearch({
     query: filters.query,
     courseId: filters.courseId,
     topic: filters.topic,
     maxBudget: parsedBudget,
     scheduleQuery: filters.scheduleQuery,
     location: filters.location,
+    language: filters.language,
   });
 
   const activeFilterCount = [
@@ -60,6 +62,7 @@ function TutorSearchContent({
     filters.maxBudgetRaw.trim(),
     filters.scheduleQuery,
     filters.location,
+    filters.language,
   ].filter(Boolean).length;
 
   const hasActiveFilters = activeFilterCount > 0;
@@ -72,6 +75,7 @@ function TutorSearchContent({
       maxBudgetRaw: "",
       scheduleQuery: "",
       location: "",
+      language: "",
     });
   };
 
@@ -200,7 +204,11 @@ function TutorSearchContent({
           ) : null}
 
           {/* Tutor Cards Grid */}
-          {results.length === 0 ? (
+          {!hydrated ? (
+            <div className="mt-6 rounded-[26px] border border-[#CBD2D6] bg-[#F8FAFB] px-6 py-12 text-center text-sm text-[#7D898F]">
+              Loading verified tutors from database...
+            </div>
+          ) : results.length === 0 ? (
             <div className="mt-6 rounded-[26px] border border-[#CBD2D6] bg-[#F8FAFB] px-6 py-12 text-center">
               <h2 className="text-[18px] font-semibold text-[#263238]">
                 No tutors match these filters

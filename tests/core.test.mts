@@ -118,10 +118,10 @@ describe("validators & WIB formatters", () => {
       id: "tutor-nadia",
       slots: ["Senin 18:30 WIB", "Rabu 19:00 WIB", "Sabtu 10:00 WIB"],
     });
-    assert.equal(matrix.length, 4);
+    assert.equal(matrix.length, 3);
     assert.deepEqual(
       matrix.map((col) => col.day),
-      ["Mon", "Wed", "Sat", "Fri"]
+      ["Mon", "Wed", "Sat"]
     );
     assert.equal(
       matrix[0]?.cells.find((c) => c.id === "Mon 18:30")?.available,

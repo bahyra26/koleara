@@ -17,8 +17,12 @@ import { formatIdr, formatWibDateTime } from "@/lib/formatters";
 type AdminTab = "tutors" | "payments" | "disputes" | "qris" | "payouts";
 
 export default function AdminConsolePage() {
-  const { user, sessionToken, hydrated, isAdmin, uploadFile } = useAuth();
+  const { user, sessionToken, hydrated, isAdmin, uploadFile, loginAdminWithKey } =
+    useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("payments");
+  const [adminKeyInput, setAdminKeyInput] = useState("");
+  const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
+  const [adminLoggingIn, setAdminLoggingIn] = useState(false);
 
   const authArgs =
     hydrated && isAdmin && sessionToken ? { sessionToken } : "skip";
@@ -90,38 +94,61 @@ export default function AdminConsolePage() {
     );
   }
 
-  if (!user || !sessionToken) {
-    return (
-      <div className="mx-auto max-w-lg py-10">
-        <Card className="space-y-4 text-center">
-          <h1 className="text-xl font-semibold text-[#263238]">
-            Admin Sign-In Required
-          </h1>
-          <p className="text-sm text-[#4A5960]">
-            Sign in with a KOLEARA administrator account to review payments,
-            verify tutors, and process escrow payouts.
-          </p>
-          <Link href="/login" className={buttonClasses()}>
-            Go to Sign In
-          </Link>
-        </Card>
-      </div>
-    );
-  }
+  const handleAdminKeyLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setAdminLoginError(null);
+    setAdminLoggingIn(true);
+    const res = await loginAdminWithKey(adminKeyInput);
+    setAdminLoggingIn(false);
+    if (!res.ok) {
+      setAdminLoginError(res.error);
+      return;
+    }
+    setAdminKeyInput("");
+  };
 
-  if (!isAdmin) {
+  if (!user || !sessionToken || !isAdmin) {
     return (
       <div className="mx-auto max-w-lg py-10">
-        <Card className="space-y-4 border-[#D48A8A] bg-[#FDF3F3] text-center">
-          <h1 className="text-xl font-semibold text-[#263238]">
-            Administrator Access Only
-          </h1>
-          <p className="text-sm text-[#4A5960]">
-            Your account ({user.email}) does not have administrator privileges.
-          </p>
-          <Link href="/cari" className={buttonClasses()}>
-            Back to Find Tutor
-          </Link>
+        <Card className="space-y-5">
+          <div className="space-y-1">
+            <Badge variant="outline">KOLEARA Operations Access</Badge>
+            <h1 className="text-xl font-semibold text-[#263238]">
+              Admin Console Sign-In
+            </h1>
+            <p className="text-sm text-[#4A5960]">
+              {user && !isAdmin
+                ? `Signed in as ${user.email} (non-admin). Enter the Admin Access Key below to sign straight in without email OTP.`
+                : "Sign in directly with the Admin Access Key (no email OTP required), or sign in with a team ITS email listed in KOLEARA_ADMIN_EMAILS."}
+            </p>
+          </div>
+
+          <form onSubmit={handleAdminKeyLogin} className="space-y-4">
+            <Input
+              id="admin-access-key"
+              type="password"
+              label="Admin Access Key (KOLEARA_ADMIN_KEY)"
+              placeholder="Leave blank in local dev if KOLEARA_ADMIN_KEY is unset"
+              value={adminKeyInput}
+              onChange={(e) => setAdminKeyInput(e.target.value)}
+              helperText="Configure KOLEARA_ADMIN_KEY in Convex Environment Variables to lock admin console access in production."
+            />
+
+            {adminLoginError ? (
+              <Notice tone="emphasis" role="alert">
+                {adminLoginError}
+              </Notice>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={adminLoggingIn}>
+                {adminLoggingIn ? "Signing In..." : "Sign In as Admin"}
+              </Button>
+              <Link href="/cari" className={buttonClasses({ variant: "outline" })}>
+                Back to Find Tutor
+              </Link>
+            </div>
+          </form>
         </Card>
       </div>
     );

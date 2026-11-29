@@ -15,6 +15,7 @@ const app = defineApp({
     MIDTRANS_CLIENT_KEY: v.optional(v.string()),
     MIDTRANS_IS_PRODUCTION: v.optional(v.string()),
     KOLEARA_ADMIN_KEY: v.optional(v.string()),
+    KOLEARA_ADMIN_EMAILS: v.optional(v.string()),
     KOLEARA_ALLOW_DEMO_OTP: v.optional(v.string()),
     KOLEARA_STATIC_QRIS_URL: v.optional(v.string()),
     KOLEARA_STATIC_QRIS_MERCHANT: v.optional(v.string()),

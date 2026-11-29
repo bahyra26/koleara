@@ -56,6 +56,10 @@ export function useTutorProfile(tutorId: string) {
     api.reviews.listTutorReviews,
     tutorId ? { tutorId, limit: 20 } : "skip"
   );
+  const availabilitySlotsQuery = useQuery(
+    api.tutors.getTutorAvailabilitySlots,
+    tutorId ? { tutorId } : "skip"
+  );
 
   // Stable 14-day window rounded to the hour so Convex query args stay memoized
   const [windowBounds] = useState(() => {
@@ -87,10 +91,14 @@ export function useTutorProfile(tutorId: string) {
   }, [tutor, coursesQuery]);
 
   return {
-    hydrated: tutorQuery !== undefined && coursesQuery !== undefined,
+    hydrated:
+      tutorQuery !== undefined &&
+      coursesQuery !== undefined &&
+      availabilitySlotsQuery !== undefined,
     tutor,
     courses,
     reviews: reviewsQuery ?? [],
+    availabilitySlots: availabilitySlotsQuery ?? [],
     busySlots: busySlotsQuery ?? [],
   };
 }

@@ -14,12 +14,38 @@
  * - Tie-break: bayesianRating lebih tinggi -> hourlyRate lebih rendah -> tutorId ascending
  */
 
-import {
-  formatCourseOptionLabel,
-  formatCourseTabLabel,
-  formatDepartmentLabel,
-  formatTopicLabel,
-} from "./tutorDisplay";
+const BILINGUAL_SYNONYMS: ReadonlyArray<readonly [string, string]> = [
+  ["kalkulus", "calculus"],
+  ["fisika dasar", "basic physics"],
+  ["fisika mekanika", "mechanics physics"],
+  ["matematika", "mathematics"],
+  ["fisika", "physics"],
+  ["teknik informatika", "informatics"],
+  ["teknik mesin", "mechanical engineering"],
+  ["statistika", "statistics"],
+  ["limit & kekontinuan", "limits continuity"],
+  ["turunan", "derivatives"],
+  ["integral tak tentu", "indefinite integrals"],
+  ["integral tentu", "definite integrals"],
+  ["teknik integrasi", "integration techniques"],
+  ["kinematika", "kinematics"],
+  ["hukum newton", "newton laws"],
+  ["usaha & energi", "work energy"],
+  ["usaha, energi", "work energy"],
+  ["momentum", "momentum collisions"],
+  ["rotasi", "rotational dynamics"],
+  ["osilasi", "oscillations waves"],
+];
+
+function expandBilingualTerms(text: string): string {
+  const lower = text.toLowerCase();
+  const extras: string[] = [lower];
+  for (const [idTerm, enTerm] of BILINGUAL_SYNONYMS) {
+    if (lower.includes(idTerm)) extras.push(enTerm);
+    if (lower.includes(enTerm)) extras.push(idTerm);
+  }
+  return extras.join(" ");
+}
 
 export type MatchingCandidateInput = {
   tutorId: string;
@@ -315,11 +341,7 @@ export function rankVerifiedTutors<
     if (courseId && !tutor.courseIds.includes(courseId)) continue;
     if (
       topic &&
-      !tutor.topics.some(
-        (t) =>
-          t.toLowerCase().includes(topic) ||
-          formatTopicLabel(t).toLowerCase().includes(topic)
-      )
+      !tutor.topics.some((t) => expandBilingualTerms(t).includes(topic))
     ) {
       continue;
     }
@@ -334,21 +356,15 @@ export function rankVerifiedTutors<
     }
 
     if (queryText) {
-      const haystack = [
-        tutor.name,
-        tutor.department,
-        formatDepartmentLabel(tutor.department),
-        tutor.bio,
-        ...tutorCourses.flatMap((c) => [
-          c.name,
-          ...(c.aliases ?? []),
-          formatCourseOptionLabel(c),
-          formatCourseTabLabel(c),
-        ]),
-        ...tutor.topics.flatMap((t) => [t, formatTopicLabel(t)]),
-      ]
-        .join(" ")
-        .toLowerCase();
+      const haystack = expandBilingualTerms(
+        [
+          tutor.name,
+          tutor.department,
+          tutor.bio,
+          ...tutorCourses.flatMap((c) => [c.name, ...(c.aliases ?? [])]),
+          ...tutor.topics,
+        ].join(" ")
+      );
       if (!haystack.includes(queryText)) continue;
     }
 
@@ -362,17 +378,9 @@ export function rankVerifiedTutors<
     }
 
     const matchedTopicLabel = topic
-      ? tutor.topics.find(
-          (t) =>
-            t.toLowerCase().includes(topic) ||
-            formatTopicLabel(t).toLowerCase().includes(topic)
-        )
+      ? tutor.topics.find((t) => expandBilingualTerms(t).includes(topic))
       : queryText
-        ? tutor.topics.find(
-            (t) =>
-              t.toLowerCase().includes(queryText) ||
-              formatTopicLabel(t).toLowerCase().includes(queryText)
-          )
+        ? tutor.topics.find((t) => expandBilingualTerms(t).includes(queryText))
         : undefined;
 
     const matchingSlotsCount = scheduleQuery

@@ -1,65 +1,30 @@
-import type { Course, Tutor } from "./contracts";
+import type { Course, Tutor, TutorLocation } from "./contracts";
 
-const COURSE_SHORT_LABELS: Record<string, string> = {
-  "course-kalkulus-1": "Calculus 1",
-  "course-fisika-dasar-1": "Physics 1",
-};
-
-const COURSE_FULL_LABELS: Record<string, string> = {
-  "course-kalkulus-1": "Calculus 1",
-  "course-fisika-dasar-1": "Basic Physics 1",
-};
-
-const COURSE_TAB_LABELS: Record<string, string> = {
-  "course-kalkulus-1": "Calculus",
-  "course-fisika-dasar-1": "Basic Physics",
-};
-
-const DEPARTMENT_LABELS: Record<string, string> = {
-  Matematika: "Department of Mathematics",
-  Fisika: "Department of Physics",
-  "Teknik Informatika": "Department of Informatics",
-  "Teknik Mesin": "Department of Mechanical Engineering",
-  Statistika: "Department of Statistics",
-};
-
-const TOPIC_LABELS: Record<string, string> = {
-  "Limit & Kekontinuan": "Limits & Continuity",
-  Turunan: "Derivatives",
-  "Aplikasi Turunan": "Applications of Derivatives",
-  "Integral Tak Tentu": "Indefinite Integrals",
-  "Integral Tentu": "Definite Integrals",
-  "Teknik Integrasi": "Integration Techniques",
-  Kinematika: "Kinematics",
-  "Hukum Newton": "Newton's Laws",
-  "Usaha & Energi": "Work & Energy",
-  "Momentum & Tumbukan": "Momentum & Collisions",
-  "Dinamika Rotasi": "Rotational Dynamics",
-  "Osilasi & Gelombang": "Oscillations & Waves",
-};
-
-export function formatCoursePillLabel(course?: Pick<Course, "id" | "name">): string {
+export function formatCoursePillLabel(
+  course?: Pick<Course, "id" | "name">
+): string {
   if (!course) return "Course";
-  return COURSE_SHORT_LABELS[course.id] ?? course.name;
+  return course.name;
 }
 
-export function formatCourseOptionLabel(course: Pick<Course, "id" | "name">): string {
-  return COURSE_FULL_LABELS[course.id] ?? course.name;
+export function formatCourseOptionLabel(
+  course: Pick<Course, "id" | "name" | "code">
+): string {
+  return course.code ? `${course.name} (${course.code})` : course.name;
 }
 
-export function formatCourseTabLabel(course: Pick<Course, "id" | "name">): string {
-  return COURSE_TAB_LABELS[course.id] ?? course.name;
+export function formatCourseTabLabel(
+  course: Pick<Course, "id" | "name">
+): string {
+  return course.name;
 }
 
 export function formatDepartmentLabel(department: string): string {
-  const mapped = DEPARTMENT_LABELS[department.trim()];
-  if (mapped) return mapped;
-  if (/^department\s+of\b/i.test(department.trim())) return department.trim();
-  return `Department of ${department.trim()}`;
+  return department.trim() || "ITS";
 }
 
 export function formatTopicLabel(topic: string): string {
-  return TOPIC_LABELS[topic.trim()] ?? topic;
+  return topic.trim();
 }
 
 export function isPhysicsCourse(courseId?: string): boolean {
@@ -79,8 +44,21 @@ export function resolvePrimaryCourse(
 }
 
 export function formatVerificationBadge(badge?: "grade" | "asdos"): string {
-  if (badge === "asdos") return "Verified \u00b7 Teaching Assistant";
-  return "Verified \u00b7 Grade A";
+  if (badge === "asdos") return "Verified Asdos";
+  return "Verified Grade (≥ AB)";
+}
+
+export function formatTutorLocationLabel(location?: TutorLocation): string {
+  switch (location) {
+    case "online":
+      return "Online";
+    case "offline":
+      return "Offline (ITS)";
+    case "hybrid":
+      return "Online & Offline (ITS)";
+    default:
+      return "Online & Offline (ITS)";
+  }
 }
 
 export type BioSegment = {
@@ -88,51 +66,16 @@ export type BioSegment = {
   highlight?: boolean;
 };
 
-const TUTOR_ENGLISH_BIOS: Record<string, BioSegment[]> = {
-  "tutor-nadia": [
-    { text: "I like turning scary limits and integral problems into small steps. Expect lots of " },
-    { text: "practice questions", highlight: true },
-    { text: " and a " },
-    { text: "short recap", highlight: true },
-    { text: " after each session." },
-  ],
-  "tutor-raka": [
-    { text: "Basic Physics lab assistant focused on clear free-body diagrams. Every session includes " },
-    { text: "guided problem sets", highlight: true },
-    { text: " and " },
-    { text: "exam intuition", highlight: true },
-    { text: " for mechanics." },
-  ],
-  "tutor-salsa": [
-    { text: "Earned Grade A in both Calculus 1 and Basic Physics 1. Great for " },
-    { text: "weekly quiz prep", highlight: true },
-    { text: " with " },
-    { text: "student-friendly pacing", highlight: true },
-    { text: " and clear notes." },
-  ],
-  "tutor-dimas": [
-    { text: "Mechanical engineering senior connecting Calculus tools to real physics problems with " },
-    { text: "visual breakdowns", highlight: true },
-    { text: " and " },
-    { text: "past-exam drills", highlight: true },
-    { text: "." },
-  ],
-  "tutor-alya": [
-    { text: "Statistics student who enjoys breaking down derivatives and integrals slowly using " },
-    { text: "structured steps", highlight: true },
-    { text: " and a " },
-    { text: "summary sheet", highlight: true },
-    { text: " you can review anytime." },
-  ],
-};
-
-export function getTutorBioSegments(tutor: Pick<Tutor, "id" | "bio">): BioSegment[] {
-  return TUTOR_ENGLISH_BIOS[tutor.id] ?? [{ text: tutor.bio }];
+export function getTutorBioSegments(
+  tutor: Pick<Tutor, "id" | "bio">
+): BioSegment[] {
+  return [{ text: tutor.bio }];
 }
 
 export type TimeSlotCell = {
   id: string;
   day: string;
+  dayLabel: string;
   time: string;
   displayTime: string;
   available: boolean;
@@ -140,7 +83,26 @@ export type TimeSlotCell = {
 
 export type TutorDayColumn = {
   day: string;
+  dayLabel: string;
   cells: TimeSlotCell[];
+};
+
+export type StructuredAvailabilitySlot = {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  isActive?: boolean;
+};
+
+const DOW_TO_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const SHORT_TO_ID_LABEL: Record<string, string> = {
+  Mon: "Senin",
+  Tue: "Selasa",
+  Wed: "Rabu",
+  Thu: "Kamis",
+  Fri: "Jumat",
+  Sat: "Sabtu",
+  Sun: "Minggu",
 };
 
 const DAY_TO_SHORT: Record<string, string> = {
@@ -167,68 +129,74 @@ const DAY_TO_SHORT: Record<string, string> = {
   sun: "Sun",
 };
 
-const FALLBACK_DAYS = ["Mon", "Wed", "Sat", "Fri", "Tue", "Thu", "Sun"];
-const FALLBACK_TIMES = ["16:00", "17:00", "19:00"];
-
-function normalizeSlotTime(raw: string): string {
+function normalizeSlotTime(raw: string): string | null {
   const match = raw.match(/(\d{1,2}):(\d{2})/);
-  if (!match) return "19:00";
-  return `${match[1].padStart(2, "0")}:${match[2]}`;
+  if (!match) return null;
+  const hh = Number.parseInt(match[1]!, 10);
+  const mm = Number.parseInt(match[2]!, 10);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
+/**
+ * Builds the tutor's schedule columns strictly from real database slots
+ * (`availabilitySlots` table if present, otherwise `tutor.slots`), with ZERO fabricated fallback slots.
+ */
 export function buildTutorScheduleMatrix(
-  tutor: Pick<Tutor, "id" | "slots">
+  tutor: Pick<Tutor, "id" | "slots">,
+  availabilitySlots?: ReadonlyArray<StructuredAvailabilitySlot>
 ): TutorDayColumn[] {
-  const parsedAvailable = new Set<string>();
+  const byDay = new Map<string, Set<string>>();
   const orderedDays: string[] = [];
-  const uniqueTimes = new Set<string>();
 
-  for (const raw of tutor.slots) {
-    const parts = raw.trim().split(/\s+/);
-    const dayKey = (parts[0] ?? "").toLowerCase();
-    const shortDay = DAY_TO_SHORT[dayKey];
-    if (!shortDay) continue;
-    if (!orderedDays.includes(shortDay)) {
+  const pushSlot = (shortDay: string, time: string) => {
+    if (!byDay.has(shortDay)) {
+      byDay.set(shortDay, new Set());
       orderedDays.push(shortDay);
     }
-    const exactTime = normalizeSlotTime(raw);
-    uniqueTimes.add(exactTime);
-    parsedAvailable.add(`${shortDay}-${exactTime}`);
-  }
+    byDay.get(shortDay)!.add(time);
+  };
 
-  for (const d of FALLBACK_DAYS) {
-    if (orderedDays.length >= 4) break;
-    if (!orderedDays.includes(d)) {
-      orderedDays.push(d);
+  const activeStructured = (availabilitySlots ?? []).filter(
+    (s) => s.isActive !== false
+  );
+
+  if (activeStructured.length > 0) {
+    for (const slot of activeStructured) {
+      const shortDay = DOW_TO_SHORT[slot.dayOfWeek];
+      const time = normalizeSlotTime(slot.startTime);
+      if (shortDay && time) {
+        pushSlot(shortDay, time);
+      }
+    }
+  } else {
+    for (const raw of tutor.slots) {
+      const parts = raw.trim().split(/\s+/);
+      const dayKey = (parts[0] ?? "").toLowerCase();
+      const shortDay = DAY_TO_SHORT[dayKey];
+      const exactTime = normalizeSlotTime(raw);
+      if (!shortDay || !exactTime) continue;
+      pushSlot(shortDay, exactTime);
     }
   }
 
-  for (const fallbackTime of FALLBACK_TIMES) {
-    if (uniqueTimes.size >= 3) break;
-    uniqueTimes.add(fallbackTime);
-  }
-
-  const columns = orderedDays.slice(0, 4);
-  const gridTimes = Array.from(uniqueTimes).sort().slice(0, 3);
-  const lastRowTime = gridTimes[gridTimes.length - 1] ?? "19:00";
-
-  if (columns[3]) {
-    parsedAvailable.add(`${columns[3]}-${lastRowTime}`);
-  }
-
-  return columns.map((day) => ({
-    day,
-    cells: gridTimes.map((time) => {
-      const id = `${day} ${time}`;
-      const [hh, mm] = time.split(":");
-      return {
-        id,
-        day,
-        time,
-        displayTime: `${hh} : ${mm}`,
-        available: parsedAvailable.has(`${day}-${time}`),
-      };
-    }),
-  }));
+  return orderedDays.map((day) => {
+    const dayLabel = SHORT_TO_ID_LABEL[day] ?? day;
+    const times = Array.from(byDay.get(day) ?? []).sort();
+    return {
+      day,
+      dayLabel,
+      cells: times.map((time) => {
+        const [hh, mm] = time.split(":");
+        return {
+          id: `${day} ${time}`,
+          day,
+          dayLabel,
+          time,
+          displayTime: `${hh}:${mm} WIB`,
+          available: true,
+        };
+      }),
+    };
+  });
 }
-

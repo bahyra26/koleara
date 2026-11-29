@@ -36,6 +36,7 @@ type Env = {
   readonly GMAIL_APP_PASSWORD: string | undefined;
   readonly GMAIL_FROM_NAME: string | undefined;
   readonly GMAIL_USER: string | undefined;
+  readonly KOLEARA_ADMIN_EMAILS: string | undefined;
   readonly KOLEARA_ADMIN_KEY: string | undefined;
   readonly KOLEARA_ALLOW_DEMO_OTP: string | undefined;
   readonly KOLEARA_APP_URL: string | undefined;

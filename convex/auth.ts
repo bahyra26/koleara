@@ -49,6 +49,16 @@ const sessionAuthDataValidator = v.object({
   expiresAt: v.number(),
 });
 
+function isConfiguredAdminEmail(normalizedEmail: string): boolean {
+  const raw = env.KOLEARA_ADMIN_EMAILS?.trim();
+  if (!raw) return false;
+  return raw
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(normalizedEmail.toLowerCase());
+}
+
 export const listUsers = query({
   args: {
     sessionToken: v.optional(v.string()),
@@ -493,6 +503,8 @@ export const verifyEmailOtp = mutation({
     const nrp = extractNrpFromItsEmail(normalized);
     const cohortYear = nrp ? extractCohortYearFromNrp(nrp) : undefined;
 
+    const shouldBeAdmin = isConfiguredAdminEmail(normalized);
+
     if (args.mode === "login") {
       if (!userDoc) {
         return {
@@ -501,10 +513,14 @@ export const verifyEmailOtp = mutation({
           error: "Account not found. Please sign up first.",
         };
       }
-      if (!userDoc.nrp && nrp) {
+      if (
+        (!userDoc.nrp && nrp) ||
+        (shouldBeAdmin && (!userDoc.isAdmin || userDoc.role !== "admin"))
+      ) {
         await ctx.db.patch("users", userDoc._id, {
-          nrp,
+          ...(nrp && !userDoc.nrp ? { nrp } : {}),
           ...(cohortYear && !userDoc.cohortYear ? { cohortYear } : {}),
+          ...(shouldBeAdmin ? { isAdmin: true, role: "admin" as const } : {}),
         });
         userDoc = (await ctx.db.get("users", userDoc._id)) ?? userDoc;
       }
@@ -531,7 +547,8 @@ export const verifyEmailOtp = mutation({
         appId,
         email: normalized,
         name: trimmedName,
-        role: "learner",
+        role: shouldBeAdmin ? "admin" : "learner",
+        ...(shouldBeAdmin ? { isAdmin: true } : {}),
         nrp,
         cohortYear,
         preferredLanguage: "id",
@@ -566,6 +583,100 @@ export const verifyEmailOtp = mutation({
     );
 
     const mappedUser = await mapUserDoc(ctx, userDoc, { includePrivate: true });
+
+    return {
+      ok: true as const,
+      data: {
+        user: mappedUser,
+        sessionToken,
+        expiresAt,
+      },
+    };
+  },
+});
+
+export const loginAdminWithKey = mutation({
+  args: {
+    adminKey: v.optional(v.string()),
+  },
+  returns: serviceResultValidator(sessionAuthDataValidator),
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const expectedKey = env.KOLEARA_ADMIN_KEY?.trim();
+
+    if (expectedKey) {
+      const provided = args.adminKey?.trim() ?? "";
+      if (!provided || !constantTimeStringEqual(provided, expectedKey)) {
+        return {
+          ok: false as const,
+          code: "UNAUTHORIZED",
+          error: "Invalid admin access key (KOLEARA_ADMIN_KEY).",
+        };
+      }
+    } else if (!isDemoFallbackAllowed()) {
+      return {
+        ok: false as const,
+        code: "ADMIN_KEY_NOT_CONFIGURED",
+        error:
+          "KOLEARA_ADMIN_KEY is not configured in Convex environment variables.",
+      };
+    }
+
+    let adminUser = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", "0000000000@student.its.ac.id"))
+      .first();
+
+    if (!adminUser) {
+      const insertedId = await ctx.db.insert("users", {
+        appId: "user-admin-demo",
+        email: "0000000000@student.its.ac.id",
+        name: "Admin KOLEARA",
+        role: "admin",
+        nrp: "0000000000",
+        department: "Tim KOLEARA ITS",
+        preferredLanguage: "id",
+        isAdmin: true,
+        onboardedAt: now,
+        createdAt: now,
+      });
+      adminUser = await ctx.db.get("users", insertedId);
+    } else if (!adminUser.isAdmin || adminUser.role !== "admin") {
+      await ctx.db.patch("users", adminUser._id, {
+        isAdmin: true,
+        role: "admin",
+      });
+      adminUser = (await ctx.db.get("users", adminUser._id)) ?? adminUser;
+    }
+
+    if (!adminUser) {
+      return {
+        ok: false as const,
+        code: "USER_NOT_FOUND",
+        error: "Unable to load administrator account.",
+      };
+    }
+
+    const sessionToken = generateOpaqueSessionToken();
+    const tokenHash = await sha256Hex(sessionToken);
+    const expiresAt = now + SESSION_TTL_MS;
+
+    const sessionId = await ctx.db.insert("sessions", {
+      tokenHash,
+      userId: adminUser.appId,
+      expiresAt,
+      createdAt: now,
+    });
+
+    await ctx.scheduler.runAt(
+      expiresAt,
+      internal.auth.revokeExpiredSession,
+      { sessionId },
+    );
+
+    const mappedUser = await mapUserDoc(ctx, adminUser, {
+      includePrivate: true,
+    });
 
     return {
       ok: true as const,

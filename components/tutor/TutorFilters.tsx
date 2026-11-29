@@ -1,6 +1,10 @@
 "use client";
 
-import type { Course, TutorLocationFilter } from "@/lib/contracts";
+import type {
+  Course,
+  LanguageCode,
+  TutorLocationFilter,
+} from "@/lib/contracts";
 import { formatCourseOptionLabel, formatTopicLabel } from "@/lib/tutorDisplay";
 
 export type TutorFilterValues = {
@@ -10,6 +14,7 @@ export type TutorFilterValues = {
   maxBudgetRaw: string;
   scheduleQuery: string;
   location: TutorLocationFilter | "";
+  language: LanguageCode | "";
 };
 
 type TutorFiltersProps = {
@@ -23,13 +28,13 @@ type TutorFiltersProps = {
 };
 
 const DAYS = [
-  { value: "Monday", label: "Monday" },
-  { value: "Tuesday", label: "Tuesday" },
-  { value: "Wednesday", label: "Wednesday" },
-  { value: "Thursday", label: "Thursday" },
-  { value: "Friday", label: "Friday" },
-  { value: "Saturday", label: "Saturday" },
-  { value: "Sunday", label: "Sunday" },
+  { value: "Senin", label: "Monday (Senin)" },
+  { value: "Selasa", label: "Tuesday (Selasa)" },
+  { value: "Rabu", label: "Wednesday (Rabu)" },
+  { value: "Kamis", label: "Thursday (Kamis)" },
+  { value: "Jumat", label: "Friday (Jumat)" },
+  { value: "Sabtu", label: "Saturday (Sabtu)" },
+  { value: "Minggu", label: "Sunday (Minggu)" },
 ] as const;
 
 const LOCATIONS: ReadonlyArray<{
@@ -39,6 +44,15 @@ const LOCATIONS: ReadonlyArray<{
   { value: "", label: "All Locations" },
   { value: "online", label: "Online" },
   { value: "offline", label: "Offline (ITS Sukolilo)" },
+];
+
+const LANGUAGES: ReadonlyArray<{
+  value: LanguageCode | "";
+  label: string;
+}> = [
+  { value: "", label: "All Languages" },
+  { value: "id", label: "Indonesian (ID)" },
+  { value: "en", label: "English / IUP (EN)" },
 ];
 
 const BUDGET_PRESETS = [
@@ -125,6 +139,23 @@ export function TutorFilters({
       </div>
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-1 lg:gap-4.5">
+        <div className="sm:col-span-2 lg:col-span-1">
+          <label
+            htmlFor="filter-query"
+            className="block text-[13.5px] font-medium text-[#6C777C]"
+          >
+            Search Keyword
+          </label>
+          <input
+            id="filter-query"
+            type="search"
+            value={values.query}
+            onChange={(e) => onChange({ ...values, query: e.target.value })}
+            placeholder="Tutor name, topic, department..."
+            className="mt-2 min-h-11 w-full rounded-[11px] border border-[#AEB7BB] bg-white px-3.5 text-[13.5px] text-[#263238] placeholder:text-[#9AA4A9] focus:border-[#3979A5] focus:outline-none"
+          />
+        </div>
+
         <FilterSelect
           id="filter-course"
           label="Course"
@@ -191,6 +222,24 @@ export function TutorFilters({
           ))}
         </FilterSelect>
 
+        <FilterSelect
+          id="filter-language"
+          label="Language"
+          value={values.language}
+          onChange={(lang) =>
+            onChange({
+              ...values,
+              language: (lang as LanguageCode | "") ?? "",
+            })
+          }
+        >
+          {LANGUAGES.map((lang) => (
+            <option key={lang.label} value={lang.value}>
+              {lang.label}
+            </option>
+          ))}
+        </FilterSelect>
+
         <div className="sm:col-span-2 lg:col-span-1">
           <span className="block text-[13.5px] font-medium text-[#6C777C]">
             Budget
@@ -209,7 +258,7 @@ export function TutorFilters({
                       maxBudgetRaw: active ? "" : String(amount),
                     })
                   }
-                  className={`inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[11px] border px-3 py-2 text-[13.5px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:translate-y-px ${
+                  className={`inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[11px] border px-3 py-2 text-[13.5px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 active:translate-y-px ${
                     active
                       ? "border-[#3979A5] bg-[#3979A5] text-white"
                       : "border-[#AEB7BB] bg-white text-[#263238] hover:border-[#3979A5] hover:text-[#3979A5]"

@@ -311,7 +311,9 @@ export function TutorChatModal({
 export function TutorPaymentConfirmModal({
   open,
   tutor,
-  primaryCourse,
+  courses,
+  selectedCourseId,
+  selectedTopic,
   sessionCount,
   slotDisplay,
   totalPrice,
@@ -319,6 +321,8 @@ export function TutorPaymentConfirmModal({
   diagnosticNotes,
   submitting,
   error,
+  onChangeCourseId,
+  onChangeTopic,
   onChangeDifficulty,
   onChangeDiagnosticNotes,
   onPayNow,
@@ -326,7 +330,9 @@ export function TutorPaymentConfirmModal({
 }: {
   open: boolean;
   tutor: Tutor;
-  primaryCourse?: Course;
+  courses: Course[];
+  selectedCourseId: string;
+  selectedTopic: string;
   sessionCount: 1 | 4;
   slotDisplay: string;
   totalPrice: number;
@@ -334,14 +340,17 @@ export function TutorPaymentConfirmModal({
   diagnosticNotes: string;
   submitting: boolean;
   error: string | null;
+  onChangeCourseId: (next: string) => void;
+  onChangeTopic: (next: string) => void;
   onChangeDifficulty: (next: DifficultyTier) => void;
   onChangeDiagnosticNotes: (next: string) => void;
   onPayNow: () => void;
   onClose: () => void;
 }) {
-  const courseLabel = primaryCourse
-    ? formatCourseOptionLabel(primaryCourse)
-    : "Calculus 1";
+  const activeCourse =
+    courses.find((c) => c.id === selectedCourseId) ?? courses[0];
+  const topicOptions =
+    tutor.topics.length > 0 ? tutor.topics : (activeCourse?.topics ?? []);
 
   return (
     <DialogShell
@@ -393,9 +402,45 @@ export function TutorPaymentConfirmModal({
           <div className="flex items-center justify-between gap-4 border-t border-[#CBD6DE] py-2.5 text-[14.5px]">
             <dt className="text-[#6C777C]">Course</dt>
             <dd className="text-right font-medium text-[#263238]">
-              {courseLabel}
+              {courses.length > 1 ? (
+                <select
+                  aria-label="Select course"
+                  value={selectedCourseId}
+                  onChange={(e) => onChangeCourseId(e.target.value)}
+                  className="rounded-lg border border-[#CBD6DE] bg-white px-2.5 py-1 text-xs font-medium text-[#263238]"
+                >
+                  {courses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {formatCourseOptionLabel(c)}
+                    </option>
+                  ))}
+                </select>
+              ) : activeCourse ? (
+                formatCourseOptionLabel(activeCourse)
+              ) : (
+                "-"
+              )}
             </dd>
           </div>
+          {topicOptions.length > 0 ? (
+            <div className="flex items-center justify-between gap-4 border-t border-[#CBD6DE] py-2.5 text-[14.5px]">
+              <dt className="text-[#6C777C]">Topic</dt>
+              <dd className="text-right font-medium text-[#263238]">
+                <select
+                  aria-label="Select topic"
+                  value={selectedTopic}
+                  onChange={(e) => onChangeTopic(e.target.value)}
+                  className="max-w-[220px] rounded-lg border border-[#CBD6DE] bg-white px-2.5 py-1 text-xs font-medium text-[#263238]"
+                >
+                  {topicOptions.map((topic) => (
+                    <option key={topic} value={topic}>
+                      {topic}
+                    </option>
+                  ))}
+                </select>
+              </dd>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between gap-4 border-t border-[#CBD6DE] py-2.5 text-[14.5px]">
             <dt className="text-[#6C777C]">Package</dt>
             <dd className="text-right font-medium text-[#263238] tabular-nums">

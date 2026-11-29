@@ -110,6 +110,9 @@ export type SessionAuthContextValue = {
     mode: "login" | "signup";
     name?: string;
   }) => Promise<ServiceResult<{ user: User; sessionToken: string; expiresAt: number }>>;
+  loginAdminWithKey: (
+    adminKey?: string
+  ) => Promise<ServiceResult<{ user: User; sessionToken: string; expiresAt: number }>>;
   logout: () => Promise<void>;
   updateOnboardingProfile: (args: {
     name?: string;
@@ -148,6 +151,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
 
   const requestEmailOtpAction = useAction(api.auth.requestEmailOtp);
   const verifyEmailOtpMutation = useMutation(api.auth.verifyEmailOtp);
+  const loginAdminWithKeyMutation = useMutation(api.auth.loginAdminWithKey);
   const logoutMutation = useMutation(api.auth.logout);
   const updateOnboardingMutation = useMutation(api.auth.updateOnboardingProfile);
   const generateUploadUrlMutation = useMutation(api.storage.generateUploadUrl);
@@ -216,6 +220,30 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
       }
     },
     [verifyEmailOtpMutation]
+  );
+
+  const loginAdminWithKey = useCallback(
+    async (adminKey?: string) => {
+      try {
+        const res = await loginAdminWithKeyMutation({
+          ...(adminKey?.trim() ? { adminKey: adminKey.trim() } : {}),
+        });
+        if (res.ok) {
+          writeStoredToken(res.data.sessionToken);
+        }
+        return res;
+      } catch (error) {
+        return {
+          ok: false as const,
+          code: "NETWORK_ERROR",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Failed to sign in as administrator.",
+        };
+      }
+    },
+    [loginAdminWithKeyMutation]
   );
 
   const logout = useCallback(async () => {
@@ -336,6 +364,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
       ),
       requestEmailOtp,
       verifyEmailOtp,
+      loginAdminWithKey,
       logout,
       updateOnboardingProfile,
       uploadFile,
@@ -346,6 +375,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
       user,
       requestEmailOtp,
       verifyEmailOtp,
+      loginAdminWithKey,
       logout,
       updateOnboardingProfile,
       uploadFile,

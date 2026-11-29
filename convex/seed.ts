@@ -144,7 +144,7 @@ const INITIAL_TUTORS = [
     name: "Nadia Putri",
     department: "Matematika",
     cohort: 2023,
-    bio: "Asisten dosen Kalkulus 1 (data contoh). Terbiasa membantu latihan soal ETS/EAS mulai dari limit hingga teknik integrasi dengan langkah terstruktur.",
+    bio: "Asisten dosen Kalkulus 1. Terbiasa membantu latihan soal ETS/EAS mulai dari limit hingga teknik integrasi dengan langkah terstruktur.",
     courseIds: ["course-kalkulus-1"],
     topics: [
       "Limit & Kekontinuan",
@@ -172,7 +172,7 @@ const INITIAL_TUTORS = [
     name: "Raka Wijaya",
     department: "Fisika",
     cohort: 2022,
-    bio: "Asisten laboratorium Fisika Dasar (data contoh). Fokus membantu pemahaman diagram gaya bebas, usaha-energi, serta soal cerita mekanika.",
+    bio: "Asisten laboratorium Fisika Dasar. Fokus membantu pemahaman diagram gaya bebas, usaha-energi, serta soal cerita mekanika.",
     courseIds: ["course-fisika-dasar-1"],
     topics: [
       "Kinematika 1D & 2D",
@@ -200,7 +200,7 @@ const INITIAL_TUTORS = [
     name: "Salsa Rahmadhani",
     department: "Teknik Informatika",
     cohort: 2023,
-    bio: "Peraih nilai A di Kalkulus 1 dan Fisika Dasar 1 (data contoh). Cocok untuk persiapan kuis mingguan dengan tarif ramah mahasiswa.",
+    bio: "Peraih nilai A di Kalkulus 1 dan Fisika Dasar 1. Cocok untuk persiapan kuis mingguan dengan tarif ramah mahasiswa.",
     courseIds: ["course-kalkulus-1", "course-fisika-dasar-1"],
     topics: [
       "Limit & Kekontinuan",
@@ -228,7 +228,7 @@ const INITIAL_TUTORS = [
     name: "Dimas Santoso",
     department: "Teknik Mesin",
     cohort: 2022,
-    bio: "Tutor sebaya Fisika Dasar 1 dan aplikasi Kalkulus (data contoh). Menekankan intuisi fisis dan latihan soal terapan teknik.",
+    bio: "Tutor sebaya Fisika Dasar 1 dan aplikasi Kalkulus. Menekankan intuisi fisis dan latihan soal terapan teknik.",
     courseIds: ["course-fisika-dasar-1", "course-kalkulus-1"],
     topics: [
       "Usaha, Energi & Daya",
@@ -256,7 +256,7 @@ const INITIAL_TUTORS = [
     name: "Alya Kusuma",
     department: "Statistika",
     cohort: 2023,
-    bio: "Mahasiswa Statistika ITS yang gemar membahas Kalkulus 1 secara perlahan dan sistematis (data contoh). Fokus pada integral dan aplikasi turunan.",
+    bio: "Mahasiswa Statistika ITS yang gemar membahas Kalkulus 1 secara perlahan dan sistematis. Fokus pada integral dan aplikasi turunan.",
     courseIds: ["course-kalkulus-1"],
     topics: [
       "Fungsi & Grafik",
@@ -444,21 +444,49 @@ export const ensureSeeded = mutation({
   args: {},
   returns: v.object({ seeded: v.boolean() }),
   handler: async (ctx) => {
-    const existingCourse = await ctx.db
-      .query("courses")
-      .withIndex("by_appId", (q) => q.eq("appId", "course-kalkulus-1"))
-      .first();
+    const [existingCourse, existingConfig, existingAdmin] = await Promise.all([
+      ctx.db
+        .query("courses")
+        .withIndex("by_appId", (q) => q.eq("appId", "course-kalkulus-1"))
+        .first(),
+      ctx.db
+        .query("paymentConfigs")
+        .withIndex("by_key", (q) => q.eq("key", "default"))
+        .first(),
+      ctx.db
+        .query("users")
+        .withIndex("by_appId", (q) => q.eq("appId", "user-admin-demo"))
+        .first(),
+    ]);
 
-    if (existingCourse) {
-      return { seeded: false };
+    if (!existingCourse) {
+      if (isDemoFallbackAllowed()) {
+        await insertInitialSeedData(ctx);
+      } else {
+        await insertCatalogSeedData(ctx);
+      }
+      return { seeded: true };
     }
 
-    if (isDemoFallbackAllowed()) {
-      await insertInitialSeedData(ctx);
-    } else {
-      await insertCatalogSeedData(ctx);
+    let patched = false;
+    if (!existingConfig) {
+      await ctx.db.insert("paymentConfigs", {
+        key: "default",
+        mode: "static_qris",
+        merchantName: "KOLEARA ITS",
+        qrisImageUrl: "/qris-koleara.svg",
+        instructions:
+          "Scan the KOLEARA QRIS with your e-wallet or mobile banking for the exact amount, then upload the transfer receipt for admin verification.",
+        updatedAt: SEED_BASE_TIME,
+      });
+      patched = true;
     }
-    return { seeded: true };
+    if (!existingAdmin && isDemoFallbackAllowed()) {
+      await ctx.db.insert("users", INITIAL_USERS[0]!);
+      patched = true;
+    }
+
+    return { seeded: patched };
   },
 });
 

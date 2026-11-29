@@ -24,6 +24,7 @@ import {
   formatCoursePillLabel,
   formatDepartmentLabel,
   formatTopicLabel,
+  formatTutorLocationLabel,
   formatVerificationBadge,
   getTutorBioSegments,
   isPhysicsCourse,
@@ -39,8 +40,14 @@ export function TutorProfileView() {
 function TutorProfileContent({ tutorId }: { tutorId: string }) {
   const router = useRouter();
   const { user, sessionToken, hydrated } = useAuth();
-  const { tutor, courses, reviews, busySlots, hydrated: tutorHydrated } =
-    useTutorProfile(tutorId);
+  const {
+    tutor,
+    courses,
+    reviews,
+    availabilitySlots,
+    busySlots,
+    hydrated: tutorHydrated,
+  } = useTutorProfile(tutorId);
   const { getOrCreateConversation } = useConversations();
   const { config: paymentConfig } = usePaymentConfig();
 
@@ -51,6 +58,12 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
 
   const [sessionCount, setSessionCount] = useState<1 | 4>(1);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const [selectedCourseIdOverride, setSelectedCourseId] = useState<
+    string | null
+  >(null);
+  const [selectedTopicOverride, setSelectedTopic] = useState<string | null>(
+    null
+  );
   const [diagnosticNotes, setDiagnosticNotes] = useState("");
   const [difficultyTier, setDifficultyTier] =
     useState<DifficultyTier>("basic");
@@ -68,7 +81,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
 
   const scheduleColumns = useMemo(() => {
     if (!tutor) return [];
-    const base = buildTutorScheduleMatrix(tutor);
+    const base = buildTutorScheduleMatrix(tutor, availabilitySlots);
     return base.map((col) => ({
       ...col,
       cells: col.cells.map((cell) => {
@@ -82,7 +95,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
         return { ...cell, available: !isBooked };
       }),
     }));
-  }, [tutor, busySlots]);
+  }, [tutor, availabilitySlots, busySlots]);
 
   if (!hydrated || !tutorHydrated) {
     return (
@@ -114,7 +127,18 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
     );
   }
 
-  const primaryCourse = resolvePrimaryCourse(tutor, courses);
+  const primaryCourse = resolvePrimaryCourse(
+    tutor,
+    courses,
+    selectedCourseIdOverride ?? undefined
+  );
+  const selectedCourse = primaryCourse ?? courses[0];
+  const selectedTopic =
+    selectedTopicOverride ??
+    tutor.topics[0] ??
+    selectedCourse?.topics[0] ??
+    selectedCourse?.name ??
+    "";
   const physicsTheme = isPhysicsCourse(primaryCourse?.id);
   const bioSegments = getTutorBioSegments(tutor);
   const totalPrice = tutor.hourlyRate * sessionCount;
@@ -156,7 +180,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
   };
 
   const handlePayNow = async () => {
-    if (!user || !sessionToken || !selectedSlotId || !primaryCourse) return;
+    if (!user || !sessionToken || !selectedSlotId || !selectedCourse) return;
     setPaymentError(null);
 
     const startAt = resolveNextSlotTimestampWib(selectedSlotId);
@@ -170,8 +194,8 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
       sessionToken,
       actorUserId: user.id,
       tutorId: tutor.id,
-      courseId: primaryCourse.id,
-      topic: tutor.topics[0] ?? primaryCourse.topics[0] ?? primaryCourse.name,
+      courseId: selectedCourse.id,
+      topic: selectedTopic || selectedCourse.name,
       startAt,
       sessionCount,
       brief: diagnosticNotes.trim() || undefined,
@@ -215,7 +239,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
         .find((item) => item.id === selectedSlotId)
     : undefined;
   const selectedSlotDisplay = selectedCell
-    ? `${selectedCell.day} ${selectedCell.displayTime}`
+    ? `${selectedCell.dayLabel} ${selectedCell.displayTime}`
     : (selectedSlotId ?? "");
 
   const firstAvailableId = scheduleColumns
@@ -286,12 +310,34 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
               <span className="inline-flex items-center rounded-full bg-[#E8D5D5] px-4 py-1 text-[12px] font-medium text-[#263238] sm:text-[12.5px]">
                 {formatVerificationBadge(tutor.badge)}
               </span>
+              <span className="inline-flex items-center rounded-full bg-white/80 px-3 py-1 text-[12px] font-medium text-[#285B7B]">
+                {formatTutorLocationLabel(tutor.location)}
+              </span>
               {tutor.languages && tutor.languages.length > 0 ? (
                 <span className="inline-flex items-center rounded-full bg-white/80 px-3 py-1 text-[12px] font-medium text-[#285B7B]">
                   {tutor.languages.map((l) => l.toUpperCase()).join(" / ")}
                 </span>
               ) : null}
+              <span className="inline-flex items-center rounded-full bg-white/80 px-3 py-1 text-[12px] font-medium text-[#263238] tabular-nums">
+                ★{" "}
+                {typeof tutor.rating === "number"
+                  ? `${tutor.rating.toFixed(1)} (${tutor.reviewCount ?? 0} reviews)`
+                  : "New Tutor"}
+              </span>
+              {(tutor.completedSessions ?? 0) > 0 ? (
+                <span className="inline-flex items-center rounded-full bg-white/80 px-3 py-1 text-[12px] font-medium text-[#263238] tabular-nums">
+                  {tutor.completedSessions} completed sessions
+                </span>
+              ) : null}
             </div>
+            {tutor.campusSpots && tutor.campusSpots.length > 0 ? (
+              <p className="mt-2 text-xs text-[#5B686D]">
+                ITS Campus Spots:{" "}
+                <strong className="font-medium text-[#263238]">
+                  {tutor.campusSpots.join(" · ")}
+                </strong>
+              </p>
+            ) : null}
           </div>
         </div>
       </div>
@@ -323,7 +369,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
                 Sub <span className="text-[#3979A5]">Topics</span>
               </h2>
               <ol className="mt-4 space-y-3.5">
-                {tutor.topics.slice(0, 5).map((topic, index) => (
+                {tutor.topics.map((topic, index) => (
                   <li key={topic} className="flex items-center gap-3">
                     <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#C98E8E] bg-[#FCF6F6] text-[12px] font-semibold text-[#263238]">
                       {index + 1}
@@ -341,55 +387,62 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
                 Available <span className="text-[#3979A5]">Times</span>
               </h2>
 
-              <div className="mt-4 grid grid-cols-2 gap-3 min-[430px]:grid-cols-4 sm:gap-3.5">
-                {scheduleColumns.map((col) => (
-                  <div key={col.day}>
-                    <p className="text-[12.5px] font-medium text-[#6C777C]">
-                      {col.day}
-                    </p>
-                    <div className="mt-2.5 flex flex-col gap-2.5">
-                      {col.cells.map((cell) => {
-                        const selected = selectedSlotId === cell.id;
-                        if (!cell.available) {
+              {scheduleColumns.length === 0 ? (
+                <p className="mt-4 rounded-xl bg-[#F8FAFB] p-4 text-sm text-[#5B686D]">
+                  This tutor has not published weekly time slots yet. Use Chat
+                  First to coordinate a session time.
+                </p>
+              ) : (
+                <div className="mt-4 grid grid-cols-2 gap-3 min-[430px]:grid-cols-3 sm:gap-3.5">
+                  {scheduleColumns.map((col) => (
+                    <div key={col.day}>
+                      <p className="text-[12.5px] font-semibold text-[#6C777C]">
+                        {col.dayLabel}
+                      </p>
+                      <div className="mt-2.5 flex flex-col gap-2.5">
+                        {col.cells.map((cell) => {
+                          const selected = selectedSlotId === cell.id;
+                          if (!cell.available) {
+                            return (
+                              <button
+                                key={cell.id}
+                                type="button"
+                                disabled
+                                aria-label={`${cell.dayLabel} ${cell.time} unavailable`}
+                                className="inline-flex min-h-11 w-full cursor-not-allowed items-center justify-center rounded-[11px] bg-[#DCA3A3] px-2 text-[12px] font-medium text-white tabular-nums"
+                              >
+                                {cell.displayTime} (Booked)
+                              </button>
+                            );
+                          }
+
                           return (
                             <button
                               key={cell.id}
+                              ref={
+                                cell.id === firstAvailableId
+                                  ? firstAvailableBtnRef
+                                  : undefined
+                              }
                               type="button"
-                              disabled
-                              aria-label={`${cell.day} ${cell.time} unavailable`}
-                              className="inline-flex min-h-11 w-full cursor-not-allowed items-center justify-center rounded-[11px] bg-[#DCA3A3] px-2 text-[12.5px] font-medium text-white"
+                              aria-pressed={selected}
+                              aria-label={`Select ${cell.dayLabel} ${cell.time}`}
+                              onClick={() => handleSelectSlot(cell.id)}
+                              className={`inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-[11px] px-2 text-[12.5px] font-semibold tabular-nums transition-[background-color,border-color,color,transform,box-shadow] duration-150 active:translate-y-px ${
+                                selected
+                                  ? "border-2 border-[#285B7B] bg-[#3979A5] text-white shadow-xs"
+                                  : "border border-[#3979A5] bg-white text-[#1E4E70] hover:bg-[#EAF2F7]"
+                              }`}
                             >
                               {cell.displayTime}
                             </button>
                           );
-                        }
-
-                        return (
-                          <button
-                            key={cell.id}
-                            ref={
-                              cell.id === firstAvailableId
-                                ? firstAvailableBtnRef
-                                : undefined
-                            }
-                            type="button"
-                            aria-pressed={selected}
-                            aria-label={`Select ${cell.day} ${cell.time}`}
-                            onClick={() => handleSelectSlot(cell.id)}
-                            className={`inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-[11px] px-2 text-[12.5px] font-semibold transition-[background-color,border-color,color,transform,box-shadow] duration-150 active:translate-y-px ${
-                              selected
-                                ? "border-2 border-[#285B7B] bg-[#3979A5] text-white shadow-xs"
-                                : "border border-[#3979A5] bg-white text-[#1E4E70] hover:bg-[#EAF2F7]"
-                            }`}
-                          >
-                            {cell.displayTime}
-                          </button>
-                        );
-                      })}
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </article>
           </div>
         </div>
@@ -443,7 +496,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
             >
               {selectedSlotId ? (
                 <p className="truncate text-[#162733]">
-                  <strong className="font-semibold">{selectedSlotId}</strong>
+                  <strong className="font-semibold">{selectedSlotDisplay}</strong>
                   <span className="mx-1.5 text-[#3B596E]">|</span>
                   <span className="font-medium text-[#3B596E]">
                     {sessionCount} session
@@ -555,7 +608,9 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
       <TutorPaymentConfirmModal
         open={activeModal === "payment"}
         tutor={tutor}
-        primaryCourse={primaryCourse}
+        courses={courses}
+        selectedCourseId={selectedCourse?.id ?? ""}
+        selectedTopic={selectedTopic}
         sessionCount={sessionCount}
         slotDisplay={selectedSlotDisplay}
         totalPrice={totalPrice}
@@ -563,6 +618,8 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
         diagnosticNotes={diagnosticNotes}
         submitting={submittingBooking}
         error={paymentError}
+        onChangeCourseId={setSelectedCourseId}
+        onChangeTopic={setSelectedTopic}
         onChangeDifficulty={setDifficultyTier}
         onChangeDiagnosticNotes={setDiagnosticNotes}
         onPayNow={handlePayNow}
