@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -17,12 +17,28 @@ import { formatIdr, formatWibDateTime } from "@/lib/formatters";
 type AdminTab = "tutors" | "payments" | "disputes" | "qris" | "payouts";
 
 export default function AdminConsolePage() {
-  const { user, sessionToken, hydrated, isAdmin, uploadFile, loginAdminWithKey } =
-    useAuth();
+  const {
+    user,
+    sessionToken,
+    hydrated,
+    isAdmin,
+    uploadFile,
+    loginAdminWithKey,
+    logout,
+  } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("payments");
   const [adminKeyInput, setAdminKeyInput] = useState("");
   const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
   const [adminLoggingIn, setAdminLoggingIn] = useState(false);
+  const [hydrationTimedOut, setHydrationTimedOut] = useState(false);
+
+  useEffect(() => {
+    if (hydrated) return;
+    const timer = window.setTimeout(() => {
+      setHydrationTimedOut(true);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [hydrated]);
 
   const authArgs =
     hydrated && isAdmin && sessionToken ? { sessionToken } : "skip";
@@ -84,11 +100,14 @@ export default function AdminConsolePage() {
   const instructions =
     instructionsOverride ?? paymentConfig?.instructions ?? "";
 
-  if (!hydrated) {
+  if (!hydrated && !hydrationTimedOut) {
     return (
-      <Card>
-        <p className="text-sm text-[#4A5960]">
+      <Card className="mx-auto max-w-lg py-8 text-center">
+        <p className="text-sm font-medium text-[#263238]">
           Loading KOLEARA Operations Console...
+        </p>
+        <p className="mt-1 text-xs text-[#4A5960]">
+          Verifying your administrator session with Convex.
         </p>
       </Card>
     );
@@ -117,9 +136,11 @@ export default function AdminConsolePage() {
               Admin Console Sign-In
             </h1>
             <p className="text-sm text-[#4A5960]">
-              {user && !isAdmin
-                ? `Signed in as ${user.email} (non-admin). Enter the Admin Access Key below to sign straight in without email OTP.`
-                : "Sign in directly with the Admin Access Key (no email OTP required), or sign in with a team ITS email listed in KOLEARA_ADMIN_EMAILS."}
+              {!hydrated && hydrationTimedOut
+                ? "Koneksi sesi ke Convex (http://127.0.0.1:3210) belum merespons. Jika Anda memakai VPN browser (seperti Opera VPN), nonaktifkan sementara untuk localhost, pastikan pnpm exec convex dev aktif, atau masuk langsung menggunakan Admin Access Key di bawah."
+                : user && !isAdmin
+                  ? `Signed in as ${user.email} (non-admin). Enter the Admin Access Key below to sign straight in without email OTP.`
+                  : "Sign in directly with the Admin Access Key (no email OTP required), or sign in with a team ITS email listed in KOLEARA_ADMIN_EMAILS."}
             </p>
           </div>
 
@@ -128,7 +149,7 @@ export default function AdminConsolePage() {
               id="admin-access-key"
               type="password"
               label="Admin Access Key (KOLEARA_ADMIN_KEY)"
-              placeholder="Leave blank in local dev if KOLEARA_ADMIN_KEY is unset"
+              placeholder="Enter KOLEARA_ADMIN_KEY"
               value={adminKeyInput}
               onChange={(e) => setAdminKeyInput(e.target.value)}
               helperText="Configure KOLEARA_ADMIN_KEY in Convex Environment Variables to lock admin console access in production."
@@ -144,6 +165,17 @@ export default function AdminConsolePage() {
               <Button type="submit" disabled={adminLoggingIn}>
                 {adminLoggingIn ? "Signing In..." : "Sign In as Admin"}
               </Button>
+              {sessionToken ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    void logout();
+                  }}
+                >
+                  Reset Session
+                </Button>
+              ) : null}
               <Link href="/cari" className={buttonClasses({ variant: "outline" })}>
                 Back to Find Tutor
               </Link>

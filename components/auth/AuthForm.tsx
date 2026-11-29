@@ -120,11 +120,14 @@ function AuthFormContent({
     }
 
     const signedUser = result.data.user;
-    if (
-      !signedUser.onboardedAt &&
-      !signedUser.isAdmin &&
-      signedUser.role !== "admin"
-    ) {
+    const isAdminUser =
+      Boolean(signedUser.isAdmin) || signedUser.role === "admin";
+    if (isAdminUser) {
+      router.push("/admin");
+      return;
+    }
+
+    if (!signedUser.onboardedAt) {
       router.push(`/onboarding?next=${encodeURIComponent(returnPath)}`);
       return;
     }
@@ -133,6 +136,8 @@ function AuthFormContent({
   };
 
   if (user) {
+    const isAdminUser = Boolean(user.isAdmin) || user.role === "admin";
+    const continueHref = isAdminUser ? "/admin" : returnPath;
     return (
       <div className="mx-auto max-w-md space-y-4 py-6">
         <Card className="space-y-4">
@@ -154,8 +159,8 @@ function AuthFormContent({
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
-            <Button onClick={() => router.push(returnPath)}>
-              Continue to App
+            <Button onClick={() => router.push(continueHref)}>
+              {isAdminUser ? "Open Admin Console" : "Continue to App"}
             </Button>
             <Button
               variant="outline"

@@ -112,29 +112,47 @@ textarea:disabled,
     height: calc(104 * var(--u));
   }
 
-  .site-navigation {
+  [data-site-header][data-auth="guest"] .site-navigation {
     gap: calc(78 * var(--u));
   }
 
   @media (min-width: 1400px) and (min-height: 900px) {
-    .site-navigation {
+    [data-site-header][data-auth="guest"] .site-navigation {
       position: absolute;
       left: calc(50% - calc(311 * var(--u)));
     }
   }
 
-  .site-navigation > a {
+  [data-site-header][data-auth="guest"] .site-navigation > a {
     font-size: max(16px, calc(24 * var(--u)));
   }
 
-  .site-navigation > a[aria-current="page"]::after {
+  [data-site-header][data-auth="guest"] .site-navigation > a[aria-current="page"]::after {
     bottom: -1px;
     width: calc(53 * var(--u));
     height: 2px;
   }
 
+  [data-site-header][data-auth="authenticated"] .site-header-inner {
+    padding-top: 20px;
+    padding-bottom: 12px;
+  }
+
+  [data-site-header][data-auth="authenticated"] .site-logo {
+    height: 58px;
+  }
+
+  [data-site-header][data-auth="authenticated"] .site-navigation {
+    position: static;
+    gap: clamp(18px, 2.2vw, 34px);
+  }
+
+  [data-site-header][data-auth="authenticated"] .site-navigation > a {
+    font-size: 15.5px;
+  }
+
   .site-auth {
-    gap: calc(18 * var(--u));
+    gap: 14px;
   }
 
   .site-login,

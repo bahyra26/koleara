@@ -18,24 +18,32 @@ type NavItem = { label: string; href: string };
 
 function HeaderBar({
   activePathname,
+  authMode,
   navItems,
   rightSlot,
   mobileButton,
   mobileDrawer,
 }: {
   activePathname: string | null;
+  authMode: "guest" | "authenticated";
   navItems: readonly NavItem[];
   rightSlot: ReactNode;
   mobileButton?: ReactNode;
   mobileDrawer?: ReactNode;
 }) {
+  const isGuest = authMode === "guest";
   return (
     <header
       data-site-header=""
+      data-auth={authMode}
       data-pathname={activePathname ?? "ssr"}
       className="relative z-30"
     >
-      <div className="site-header-inner mx-auto flex max-w-[1360px] items-center justify-between gap-4 px-5 pt-4 pb-2 sm:px-8 sm:pt-5 md:gap-6 lg:px-10">
+      <div
+        className={`${
+          isGuest ? "site-header-inner pt-4 pb-2 sm:pt-5" : "py-3.5 sm:py-4"
+        } mx-auto flex max-w-[1360px] items-center justify-between gap-4 px-5 sm:px-8 md:gap-6 lg:px-10`}
+      >
         <Link
           href="/"
           className="inline-flex shrink-0 items-center rounded-lg transition-opacity hover:opacity-90"
@@ -46,29 +54,46 @@ function HeaderBar({
             width={214}
             height={104}
             priority
-            className="site-logo h-12 w-auto sm:h-14 md:h-[60px]"
+            className={
+              isGuest
+                ? "site-logo h-12 w-auto sm:h-14 md:h-[60px]"
+                : "h-11 w-auto sm:h-12 md:h-[52px]"
+            }
           />
         </Link>
 
         <nav
           aria-label="Main navigation"
-          className="site-navigation hidden items-center gap-6 md:flex"
+          className={
+            isGuest
+              ? "site-navigation hidden items-center gap-6 md:flex"
+              : "hidden min-w-0 items-center gap-5 lg:gap-7 md:flex"
+          }
         >
           {navItems.map((item) => {
             const active =
               item.href === "/"
                 ? activePathname === "/"
                 : Boolean(activePathname?.startsWith(item.href));
+            const isAdminLink = item.href === "/admin";
             return (
               <Link
                 key={item.label}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`relative inline-flex min-h-11 min-w-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
-                  active
-                    ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
-                    : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
-                }`}
+                className={
+                  isAdminLink
+                    ? `inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-4 py-1 text-[14px] font-semibold transition-colors ${
+                        active
+                          ? "border-[#215273] bg-[#215273] text-white"
+                          : "border-[#3979A5] bg-[#EAF2F7] text-[#215273] hover:bg-[#DCEAF3]"
+                      }`
+                    : `relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
+                        active
+                          ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
+                          : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
+                      }`
+                }
               >
                 {item.label}
               </Link>
@@ -76,7 +101,13 @@ function HeaderBar({
           })}
         </nav>
 
-        <div className="site-auth hidden items-center gap-3 md:flex min-[1400px]:-translate-x-[2px]">
+        <div
+          className={
+            isGuest
+              ? "site-auth hidden shrink-0 items-center gap-3 md:flex"
+              : "hidden shrink-0 items-center gap-3 lg:gap-4 md:flex"
+          }
+        >
           {rightSlot}
         </div>
 
@@ -110,6 +141,7 @@ export function HeaderFallback() {
   return (
     <HeaderBar
       activePathname={null}
+      authMode="guest"
       navItems={PUBLIC_NAV_ITEMS}
       rightSlot={<GuestAuthLinks />}
     />
@@ -144,6 +176,7 @@ export function Header() {
   return (
     <HeaderBar
       activePathname={pathname}
+      authMode={user ? "authenticated" : "guest"}
       navItems={navItems}
       rightSlot={
         user ? (

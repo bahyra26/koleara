@@ -128,16 +128,21 @@ export type SessionAuthContextValue = {
 
 const SessionAuthContext = createContext<SessionAuthContextValue | null>(null);
 
+const subscribeHydratedNoop = () => () => {};
+const getClientHydratedSnapshot = () => true;
+const getServerHydratedSnapshot = () => false;
+const getServerTokenSnapshot = () => null;
+
 function SessionAuthInner({ children }: { children: ReactNode }) {
   const tokenHydrated = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false
+    subscribeHydratedNoop,
+    getClientHydratedSnapshot,
+    getServerHydratedSnapshot
   );
   const sessionToken = useSyncExternalStore(
     subscribeSessionToken,
     readStoredToken,
-    () => null
+    getServerTokenSnapshot
   );
   const seedAttemptedRef = useRef(false);
 
