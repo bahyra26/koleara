@@ -54,6 +54,7 @@ export const createSnapTransaction = action({
       topic: string;
       amount: number;
       status: string;
+      existingPaymentStatus?: string;
       existingOrderId?: string;
       existingSnapToken?: string;
       existingRedirectUrl?: string;
@@ -83,7 +84,12 @@ export const createSnapTransaction = action({
     const isProduction =
       env.MIDTRANS_IS_PRODUCTION?.trim().toLowerCase() === "true";
 
-    if (info.existingOrderId && info.existingSnapToken && info.existingRedirectUrl) {
+    if (
+      info.existingPaymentStatus === "unpaid" &&
+      info.existingOrderId &&
+      info.existingSnapToken &&
+      info.existingRedirectUrl
+    ) {
       return {
         ok: true as const,
         data: {

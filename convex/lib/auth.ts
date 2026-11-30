@@ -166,6 +166,9 @@ export async function isAdminRequestAuthorized(
     if (user && (user.isAdmin || user.role === "admin")) {
       return { authorized: true, adminUserId: user.appId };
     }
+    if (user && params.adminKey === params.sessionToken) {
+      return { authorized: false };
+    }
   }
 
   const expectedKey = env.KOLEARA_ADMIN_KEY?.trim();

@@ -1,4 +1,4 @@
-import type { Role, ServiceResult, User } from "@/lib/contracts";
+import type { ServiceResult, User } from "@/lib/contracts";
 import {
   getDemoStateSnapshot,
   resetDemoStore,
@@ -177,37 +177,6 @@ export const authService = {
       ...prev,
       currentUserId: null,
     }));
-  },
-
-  switchDemoRole(target: Role | { targetUserId: string }): ServiceResult<User> {
-    let result: ServiceResult<User> = {
-      ok: false,
-      error: "Akun demo target tidak ditemukan.",
-    };
-
-    updateDemoState((prev) => {
-      let user: User | undefined;
-      if (typeof target === "string") {
-        if (target === "learner" && prev.lastLearnerId) {
-          user = prev.users.find((u) => u.id === prev.lastLearnerId);
-        }
-        if (!user) {
-          user = prev.users.find((u) => u.role === target);
-        }
-      } else {
-        user = prev.users.find((u) => u.id === target.targetUserId);
-      }
-
-      if (!user) return prev;
-      result = { ok: true, data: user };
-      return {
-        ...prev,
-        currentUserId: user.id,
-        lastLearnerId: user.role === "learner" ? user.id : prev.lastLearnerId,
-      };
-    });
-
-    return result;
   },
 
   resetDemo(): void {

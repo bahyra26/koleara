@@ -139,9 +139,10 @@ function AuthFormContent({
 
   if (user) {
     const isAdminUser = Boolean(user.isAdmin) || user.role === "admin";
-    const userDestination = !user.onboardedAt
-      ? `/onboarding?next=${encodeURIComponent(returnPath)}`
-      : returnPath;
+    const userDestination =
+      !user.onboardedAt || !user.whatsapp
+        ? `/onboarding?next=${encodeURIComponent(returnPath)}`
+        : returnPath;
 
     if (isAdminUser) {
       return (

@@ -1,5 +1,4 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { matchesTutorLocation } from "@/lib/matching";
 import { computePilotMetrics } from "@/lib/metrics";
 import {
   authService,
@@ -19,6 +18,12 @@ const MAX_JSON_BODY_BYTES = 64 * 1024;
 class ConvexUnavailableError extends Error {
   constructor() {
     super("Convex backend is unavailable in production.");
+  }
+}
+
+class ConvexValidationError extends Error {
+  constructor(message = "Parameter input tidak valid.") {
+    super(message);
   }
 }
 
@@ -49,6 +54,9 @@ function withBackendGuard(handler: RouteHandler): RouteHandler {
     try {
       return await handler(request, context);
     } catch (error) {
+      if (error instanceof ConvexValidationError) {
+        return jsonError(error.message, 400, "INVALID_INPUT");
+      }
       if (error instanceof ConvexUnavailableError) {
         return jsonError(
           "Convex backend is currently unreachable.",
@@ -78,17 +86,27 @@ async function callConvex(
       }),
     });
     const payload: unknown = await res.json();
-    if (
-      typeof payload === "object" &&
-      payload !== null &&
-      (payload as Record<string, unknown>).status === "success"
-    ) {
-      return {
-        ok: true,
-        value: (payload as Record<string, unknown>).value ?? null,
-      };
+    if (typeof payload === "object" && payload !== null) {
+      const record = payload as Record<string, unknown>;
+      if (record.status === "success") {
+        return {
+          ok: true,
+          value: record.value ?? null,
+        };
+      }
+      if (
+        !options?.allowProbeFailure &&
+        record.status === "error" &&
+        typeof record.errorMessage === "string" &&
+        record.errorMessage.includes("ArgumentValidationError")
+      ) {
+        throw new ConvexValidationError("Parameter input tidak valid.");
+      }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ConvexValidationError) {
+      throw error;
+    }
     // Handled below according to environment policy
   }
 
@@ -215,13 +233,7 @@ function buildSessionCookie(token: string, maxAgeSeconds: number): string {
 
 function extractAdminKey(request: Request): string | undefined {
   const headerKey = request.headers.get("x-admin-key")?.trim();
-  if (headerKey) return headerKey;
-  const authHeader = request.headers.get("authorization")?.trim();
-  if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
-    const token = authHeader.slice(7).trim();
-    if (token) return token;
-  }
-  return undefined;
+  return headerKey || undefined;
 }
 
 const adminSessionTokenCache = new Map<
@@ -362,30 +374,6 @@ async function verifyAdminRequest(
     }
   }
 
-  if (!providedKey) {
-    const bearer = extractAdminKey(request);
-    if (bearer) {
-      const exchanged = await verifyOrExchangeAdminKey(bearer);
-      if (exchanged.status === "ok") {
-        return {
-          ok: true,
-          adminKey: bearer,
-          sessionToken: exchanged.sessionToken,
-        };
-      }
-      if (exchanged.status === "rate_limited") {
-        return {
-          ok: false,
-          response: jsonError(
-            "Terlalu banyak percobaan kunci admin salah. Coba lagi dalam 10 menit.",
-            429,
-            "RATE_LIMITED"
-          ),
-        };
-      }
-    }
-  }
-
   if (
     !expected &&
     process.env.NODE_ENV !== "production" &&
@@ -397,7 +385,7 @@ async function verifyAdminRequest(
   return {
     ok: false,
     response: jsonError(
-      expected && extractAdminKey(request)
+      expected && providedKey
         ? "Kunci admin tidak valid."
         : "Header autentikasi admin (x-admin-key) atau sesi admin diperlukan.",
       401,
@@ -509,23 +497,35 @@ export const GET = withBackendGuard(async function handleGet(
     if (!adminCheck.ok) return adminCheck.response;
 
     const roleFilter = url.searchParams.get("role")?.trim();
-    if (roleFilter && roleFilter !== "learner" && roleFilter !== "tutor") {
+    if (
+      roleFilter &&
+      roleFilter !== "learner" &&
+      roleFilter !== "tutor" &&
+      roleFilter !== "admin"
+    ) {
       return jsonError(
-        "Filter role harus bernilai learner atau tutor.",
+        "Filter role harus bernilai learner, tutor, atau admin.",
         400,
         "INVALID_ROLE"
       );
     }
     const convexRes = await callConvex("query", "auth:listUsers", {
+      ...(roleFilter ? { role: roleFilter } : {}),
       ...(adminCheck.sessionToken ? { sessionToken: adminCheck.sessionToken } : {}),
       ...(adminCheck.adminKey ? { adminKey: adminCheck.adminKey } : {}),
       nowMs: Date.now(),
     });
     const users = (
       convexRes.ok
-        ? (convexRes.value as Array<{ role: string }>)
+        ? (convexRes.value as Array<{ role: string; isAdmin?: boolean }>)
         : getDemoStateSnapshot().users
-    ).filter((u) => (!roleFilter ? true : u.role === roleFilter));
+    ).filter((u) => {
+      if (!roleFilter) return true;
+      if (roleFilter === "admin") {
+        return Boolean(u.isAdmin || u.role === "admin");
+      }
+      return u.role === roleFilter;
+    });
     return jsonSuccess("Data user berhasil diambil.", users, 200, {
       count: users.length,
     });
@@ -541,10 +541,12 @@ export const GET = withBackendGuard(async function handleGet(
       return jsonError("Autentikasi diperlukan.", 401, "UNAUTHORIZED");
     }
 
+    const effectiveSessionToken =
+      sessionToken ?? (await resolveAdminSessionFromKey(adminKey));
+
     const convexRes = await callConvex("query", "auth:getUserById", {
       userId,
-      ...(sessionToken ? { sessionToken } : {}),
-      ...(adminKey ? { adminKey } : {}),
+      ...(effectiveSessionToken ? { sessionToken: effectiveSessionToken } : {}),
       nowMs: Date.now(),
     });
     if (convexRes.ok) {
@@ -677,14 +679,8 @@ export const GET = withBackendGuard(async function handleGet(
               : undefined,
         });
 
-    const results = rawLocation
-      ? rawResults.filter((item) =>
-          matchesTutorLocation(item.tutor, rawLocation)
-        )
-      : rawResults;
-
-    return jsonSuccess("Daftar tutor berhasil diambil.", results, 200, {
-      count: results.length,
+    return jsonSuccess("Daftar tutor berhasil diambil.", rawResults, 200, {
+      count: rawResults.length,
     });
   }
 
@@ -775,31 +771,24 @@ export const GET = withBackendGuard(async function handleGet(
     }
 
     const nowMs = Date.now();
-    const convsRes = await callConvex("query", "chat:listConversations", {
-      userId,
+    const detailRes = await callConvex("query", "chat:getConversationDetail", {
+      conversationId,
+      ...(userId ? { userId } : {}),
       ...(sessionToken ? { sessionToken } : {}),
       nowMs,
     });
-    if (convsRes.ok) {
-      const convList = convsRes.value as Array<{
-        conversation: { id: string };
-      }>;
-      if (!convList.some((c) => c.conversation.id === conversationId)) {
+    if (detailRes.ok) {
+      if (!detailRes.value) {
         return jsonError(
           "Akses ditolak atau percakapan tidak ditemukan.",
           403,
           "FORBIDDEN"
         );
       }
-      const convexRes = await callConvex("query", "chat:listMessages", {
-        conversationId,
-        ...(userId ? { userId } : {}),
-        ...(sessionToken ? { sessionToken } : {}),
-        nowMs,
-      });
+      const detail = detailRes.value as { messages?: unknown[] };
       return jsonSuccess(
         "Pesan percakapan berhasil diambil.",
-        convexRes.ok ? convexRes.value : []
+        detail.messages ?? []
       );
     }
 
@@ -1434,11 +1423,11 @@ export const POST = withBackendGuard(async function handlePost(
         : undefined;
     const rawTeachingMode = body.teaching_mode ?? body.teachingMode;
     const teachingMode =
-      rawTeachingMode === "online" ||
-      rawTeachingMode === "offline_its" ||
-      rawTeachingMode === "hybrid"
-        ? rawTeachingMode
-        : undefined;
+      rawTeachingMode === "offline" || rawTeachingMode === "offline_its"
+        ? "offline"
+        : rawTeachingMode === "online" || rawTeachingMode === "hybrid"
+          ? rawTeachingMode
+          : undefined;
     const rawCampusSpots = body.campus_spots ?? body.campusSpots;
     const campusSpots = Array.isArray(rawCampusSpots)
       ? (rawCampusSpots as unknown[]).map(String)
@@ -1913,7 +1902,11 @@ export const POST = withBackendGuard(async function handlePost(
   }
 
   // 12. POST /api/bookings/:booking_id/review (Brief F10: Confirm + Review)
-  if (slug.length === 3 && slug[0] === "bookings" && slug[2] === "review") {
+  if (
+    slug.length === 3 &&
+    slug[0] === "bookings" &&
+    (slug[2] === "review" || slug[2] === "confirm-review")
+  ) {
     const bookingId = slug[1];
     const sessionToken = extractSessionToken(request);
     const actorUserId = String(body.actor_user_id ?? body.actorUserId ?? "");
@@ -2088,7 +2081,6 @@ export const PATCH = withBackendGuard(async function handlePatch(
           val.code
         );
       }
-      if (readerId) chatService.markRead(conversationId, readerId);
       return jsonSuccess("Seluruh pesan ditandai sudah dibaca.", {
         conversation_id: conversationId,
         read: true,
@@ -2302,8 +2294,8 @@ export const PATCH = withBackendGuard(async function handlePatch(
     );
   }
 
-  // 6. PATCH /api/profile/onboarding
-  if (path === "profile/onboarding") {
+  // 6. PATCH /api/profile/onboarding (or /api/users/me/onboarding per OpenAPI)
+  if (path === "profile/onboarding" || path === "users/me/onboarding") {
     const sessionToken = extractSessionToken(request);
     const actorUserId = String(body.actor_user_id ?? body.actorUserId ?? "");
     const name = typeof body.name === "string" ? body.name : undefined;

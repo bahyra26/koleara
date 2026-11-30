@@ -29,7 +29,7 @@ import {
   isVerifiedResendFromConfigured,
   resolveEmailProvider,
 } from "./notifications";
-import { languageValidator } from "./schema";
+import { languageValidator, roleValidator } from "./schema";
 import {
   DEMO_OTP_CODE,
   extractCohortYearFromNrp,
@@ -62,6 +62,7 @@ function isConfiguredAdminEmail(normalizedEmail: string): boolean {
 
 export const listUsers = query({
   args: {
+    role: v.optional(roleValidator),
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
     nowMs: v.optional(v.number()),
@@ -74,7 +75,19 @@ export const listUsers = query({
       nowMs: args.nowMs,
     });
     if (!admin.authorized) return [];
-    const rows = await ctx.db.query("users").take(100);
+    const roleFilter = args.role;
+    const rawRows =
+      roleFilter === "learner" || roleFilter === "tutor"
+        ? await ctx.db
+            .query("users")
+            .withIndex("by_role", (q) => q.eq("role", roleFilter))
+            .order("desc")
+            .take(2500)
+        : await ctx.db.query("users").order("desc").take(2500);
+    const rows =
+      roleFilter === "admin"
+        ? rawRows.filter((row) => Boolean(row.isAdmin || row.role === "admin"))
+        : rawRows;
     return await Promise.all(
       rows.map((row) => mapUserDoc(ctx, row, { includePrivate: true })),
     );
@@ -541,19 +554,20 @@ export const verifyEmailOtp = mutation({
           error: "Account not found. Please sign up first.",
         };
       }
+      const normalizeLegacyStudentAdmin =
+        shouldBeAdmin &&
+        userDoc.role === "admin" &&
+        normalized !== "0000000000@student.its.ac.id";
       if (
         (!userDoc.nrp && nrp) ||
-        (shouldBeAdmin && !userDoc.isAdmin)
+        (shouldBeAdmin && !userDoc.isAdmin) ||
+        normalizeLegacyStudentAdmin
       ) {
         await ctx.db.patch("users", userDoc._id, {
           ...(nrp && !userDoc.nrp ? { nrp } : {}),
           ...(cohortYear && !userDoc.cohortYear ? { cohortYear } : {}),
-          ...(shouldBeAdmin
-            ? {
-                isAdmin: true,
-                ...(userDoc.role !== "tutor" ? { role: "admin" as const } : {}),
-              }
-            : {}),
+          ...(shouldBeAdmin ? { isAdmin: true } : {}),
+          ...(normalizeLegacyStudentAdmin ? { role: "learner" as const } : {}),
         });
         userDoc = (await ctx.db.get("users", userDoc._id)) ?? userDoc;
       }
@@ -580,7 +594,7 @@ export const verifyEmailOtp = mutation({
         appId,
         email: normalized,
         name: trimmedName,
-        role: shouldBeAdmin ? "admin" : "learner",
+        role: "learner",
         ...(shouldBeAdmin ? { isAdmin: true } : {}),
         nrp,
         cohortYear,
@@ -678,14 +692,13 @@ export const loginAdminWithKey = mutation({
         department: "Tim KOLEARA ITS",
         preferredLanguage: "id",
         isAdmin: true,
-        onboardedAt: now,
         createdAt: now,
       });
       adminUser = await ctx.db.get("users", insertedId);
-    } else if (!adminUser.isAdmin || adminUser.role !== "admin") {
+    } else if (!adminUser.isAdmin) {
       await ctx.db.patch("users", adminUser._id, {
         isAdmin: true,
-        role: "admin",
+        ...(adminUser.role !== "tutor" ? { role: "admin" as const } : {}),
       });
       adminUser = (await ctx.db.get("users", adminUser._id)) ?? adminUser;
     }

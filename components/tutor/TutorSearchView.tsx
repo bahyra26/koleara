@@ -8,7 +8,7 @@ import {
   type TutorFilterValues,
 } from "@/components/tutor/TutorFilters";
 import { useTutorSearch } from "@/features/tutors/useTutors";
-import { formatCourseTabLabel } from "@/lib/tutorDisplay";
+import { formatCoursePillLabel } from "@/lib/tutorDisplay";
 
 export function TutorSearchView() {
   const searchParams = useSearchParams();
@@ -150,7 +150,7 @@ function TutorSearchContent({
                         : "bg-[#F2F3F5] text-[#9AA4A9] hover:bg-[#E7ECEF] hover:text-[#263238]"
                     }`}
                   >
-                    {formatCourseTabLabel(course)}
+                    {formatCoursePillLabel(course)}
                   </button>
                 );
               })}

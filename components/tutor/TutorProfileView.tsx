@@ -26,7 +26,6 @@ import {
   formatTopicLabel,
   formatTutorLocationLabel,
   formatVerificationBadge,
-  getTutorBioSegments,
   isPhysicsCourse,
   resolvePrimaryCourse,
 } from "@/lib/tutorDisplay";
@@ -149,7 +148,6 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
       ? selectedTopicOverride
       : (topicCandidates[0] ?? selectedCourse?.name ?? "");
   const physicsTheme = isPhysicsCourse(primaryCourse?.id);
-  const bioSegments = getTutorBioSegments(tutor);
   const totalPrice = tutor.hourlyRate * sessionCount;
   const isViewingOwnTutorAccount = Boolean(user && tutor.userId === user.id);
 
@@ -363,15 +361,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
               About <span className="text-[#3979A5]">Tutor</span>
             </h2>
             <p className="mt-3 text-[14px] font-medium leading-[1.68] text-[#6C777C] sm:text-[14.5px]">
-              {bioSegments.map((seg, idx) =>
-                seg.highlight ? (
-                  <strong key={idx} className="font-semibold text-[#3979A5]">
-                    {seg.text}
-                  </strong>
-                ) : (
-                  <span key={idx}>{seg.text}</span>
-                )
-              )}
+              {tutor.bio}
             </p>
           </article>
 

@@ -12,7 +12,11 @@ import { Input, Textarea } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
 import { useAuth } from "@/features/auth/useAuth";
 import type { BookingStatus, DifficultyTier } from "@/lib/contracts";
-import { formatIdr, formatWibDateTime } from "@/lib/formatters";
+import {
+  formatIdr,
+  formatWhatsappHref,
+  formatWibDateTime,
+} from "@/lib/formatters";
 import { isSafeHttpsUrl } from "@/lib/validators";
 
 const TIMELINE_STEPS: Array<{ key: string; label: string }> = [
@@ -54,16 +58,6 @@ function difficultyLabel(tier?: DifficultyTier): string {
   }
 }
 
-function formatWhatsappHref(wa: string, message: string): string {
-  const digits = wa.replace(/\D/g, "");
-  const normalized = digits.startsWith("0")
-    ? `62${digits.slice(1)}`
-    : digits.startsWith("62")
-      ? digits
-      : `62${digits}`;
-  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
-}
-
 function formatCountdown(targetMs: number, nowMs: number): string {
   const diff = targetMs - nowMs;
   if (diff <= 0) return "Payment window expired";
@@ -76,7 +70,7 @@ function formatCountdown(targetMs: number, nowMs: number): string {
 function SessionTrackerContent() {
   const params = useParams<{ id: string }>();
   const bookingId = typeof params.id === "string" ? params.id : "";
-  const { user, sessionToken, hydrated } = useAuth();
+  const { user, isAdmin, sessionToken, hydrated } = useAuth();
 
   const detail = useQuery(
     api.bookings.getSessionDetail,
@@ -187,8 +181,10 @@ function SessionTrackerContent() {
   } = detail;
   const isLearner = booking.learnerId === user.id;
   const isTutor = tutor.userId === user.id;
+  const isAdminObserver = isAdmin && !isLearner && !isTutor;
   const stepIndex = getStepIndex(booking.status);
   const canRevealContact =
+    isAdminObserver ||
     booking.status === "paid" ||
     booking.status === "tutor_marked_done" ||
     booking.status === "completed";
@@ -353,7 +349,7 @@ function SessionTrackerContent() {
         >
           Back to My Sessions
         </Link>
-        {booking.conversationId ? (
+        {booking.conversationId && !isAdminObserver ? (
           <Link
             href={`/chat/${booking.conversationId}`}
             className={buttonClasses({ variant: "outline", size: "sm" })}
@@ -523,11 +519,11 @@ function SessionTrackerContent() {
                 </div>
 
                 <div className="flex flex-wrap gap-3">
-                  {isLearner && tutorWhatsapp ? (
+                  {(isLearner || isAdminObserver) && tutorWhatsapp ? (
                     <a
                       href={formatWhatsappHref(
                         tutorWhatsapp,
-                        `Hello ${tutor.name}, I am ${learner.name} from KOLEARA regarding our ${course.name} (${booking.topic}) session.`
+                        `Hello ${tutor.name}, I am ${isAdminObserver ? "KOLEARA Admin" : learner.name} regarding ${course.name} (${booking.topic}).`
                       )}
                       target="_blank"
                       rel="noreferrer"
@@ -537,11 +533,11 @@ function SessionTrackerContent() {
                     </a>
                   ) : null}
 
-                  {isTutor && learnerWhatsapp ? (
+                  {(isTutor || isAdminObserver) && learnerWhatsapp ? (
                     <a
                       href={formatWhatsappHref(
                         learnerWhatsapp,
-                        `Hello ${learner.name}, I am ${tutor.name} (KOLEARA Tutor) regarding our ${course.name} (${booking.topic}) session.`
+                        `Hello ${learner.name}, I am ${isAdminObserver ? "KOLEARA Admin" : `${tutor.name} (KOLEARA Tutor)`} regarding ${course.name} (${booking.topic}).`
                       )}
                       target="_blank"
                       rel="noreferrer"
@@ -715,6 +711,7 @@ function SessionTrackerContent() {
                   label="Written Feedback (Optional)"
                   placeholder="What part of the tutor's explanation helped you most today?"
                   rows={3}
+                  maxLength={600}
                   value={reviewText}
                   onChange={(e) => setReviewText(e.target.value)}
                 />
@@ -797,14 +794,14 @@ function SessionTrackerContent() {
           {canCancel ? (
             <Card className="space-y-3 border-[#D48A8A] bg-[#FDF3F3]">
               <h2 className="text-sm font-semibold text-[#7A2727]">
-                12-Hour Cancellation Policy
+                {isAdminObserver
+                  ? "Admin Override Cancellation"
+                  : "12-Hour Cancellation Policy"}
               </h2>
               <p className="text-xs leading-relaxed text-[#7A2727]">
-                Student cancellations made at least{" "}
-                <strong>12 hours before start time</strong> qualify for a full
-                refund. Late student cancellations (&lt;12 hours) after payment
-                release compensation to the tutor. Tutor-initiated cancellations
-                always grant a full student refund.
+                {isAdminObserver
+                  ? "Administrator cancellation closes this booking immediately and marks escrow for a full 100% student refund regardless of the 12-hour window."
+                  : "Student cancellations made at least 12 hours before start time qualify for a full refund. Late student cancellations (<12 hours) after payment release compensation to the tutor. Tutor-initiated cancellations always grant a full student refund."}
               </p>
 
               {!showCancelBox ? (
@@ -871,9 +868,10 @@ function SessionTrackerContent() {
                 <div className="space-y-2.5 pt-1">
                   <Textarea
                     id="dispute-reason"
-                    label="Issue Details (10–500 characters)"
+                    label="Issue Details (10-500 characters)"
                     placeholder="Describe what happened so KOLEARA Admin can verify and resolve escrow..."
                     rows={3}
+                    maxLength={500}
                     value={disputeReason}
                     onChange={(e) => setDisputeReason(e.target.value)}
                   />

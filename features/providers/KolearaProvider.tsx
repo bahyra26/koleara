@@ -185,7 +185,6 @@ export type SessionAuthContextValue = {
   isTutor: boolean;
   viewMode: AccountViewMode;
   setViewMode: (mode: AccountViewMode) => void;
-  needsOnboarding: boolean;
   requestEmailOtp: (args: {
     email: string;
     mode: "login" | "signup";
@@ -421,7 +420,6 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
         "image/jpg",
         "image/png",
         "image/webp",
-        "image/svg+xml",
         "application/pdf",
       ]);
       const normalizedType = file.type.split(";")[0]!.trim().toLowerCase();
@@ -486,9 +484,6 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
       isTutor: Boolean(user && user.role === "tutor"),
       viewMode,
       setViewMode,
-      needsOnboarding: Boolean(
-        user && !user.onboardedAt && !user.isAdmin && user.role !== "admin"
-      ),
       requestEmailOtp,
       verifyEmailOtp,
       loginAdminWithKey,

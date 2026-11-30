@@ -143,7 +143,7 @@ function EndpointCard({
             {endpoint.pathTemplate}
           </code>
           <span className="font-medium text-neutral-700">
-            — {endpoint.name}
+            - {endpoint.name}
           </span>
         </div>
         <div className="flex items-center gap-3">
@@ -371,7 +371,7 @@ function EndpointCard({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-neutral-900">
-                    Live Response — HTTP {responseState.status} (
+                    Live Response: HTTP {responseState.status} (
                     {responseState.url})
                   </span>
                   <span className="font-mono text-neutral-500">

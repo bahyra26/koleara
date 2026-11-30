@@ -245,25 +245,6 @@ export function getDemoStateSnapshot(): DemoState {
   return currentState;
 }
 
-export function getDemoServerSnapshot(): DemoState {
-  return SERVER_SNAPSHOT;
-}
-
-export function getDemoHydratedSnapshot(): boolean {
-  return clientHydrated;
-}
-
-export function getDemoHydratedServerSnapshot(): boolean {
-  return false;
-}
-
-export function subscribeDemoStore(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
 export function hydrateDemoStore(): void {
   if (typeof window === "undefined") return;
 

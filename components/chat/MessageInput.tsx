@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
+import { MAX_MESSAGE_LENGTH } from "@/lib/validators";
 
 type MessageInputProps = {
   placeholder: string;
@@ -57,6 +58,7 @@ export function MessageInput({ placeholder, onSend }: MessageInputProps) {
         <textarea
           id={inputId}
           rows={2}
+          maxLength={MAX_MESSAGE_LENGTH}
           placeholder={placeholder}
           value={text}
           onChange={(e) => {

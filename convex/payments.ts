@@ -56,8 +56,8 @@ async function mapPaymentDoc(
     proofUrl,
     midtransOrderId: row.midtransOrderId,
     midtransTransactionId: row.midtransTransactionId,
-    midtransSnapToken: row.midtransSnapToken,
-    midtransRedirectUrl: row.midtransRedirectUrl,
+    midtransSnapToken: includeProof ? row.midtransSnapToken : undefined,
+    midtransRedirectUrl: includeProof ? row.midtransRedirectUrl : undefined,
     submittedAt: row.submittedAt,
     verifiedAt: row.verifiedAt,
     paidAt: row.paidAt,
@@ -164,14 +164,6 @@ export const updatePaymentConfig = mutation({
     }
 
     if (args.qrisStorageId) {
-      const check = await validateStoredUpload(
-        ctx,
-        args.qrisStorageId,
-        "qris_image",
-      );
-      if (!check.ok) {
-        return check;
-      }
       const reused = await isStorageIdAlreadyReferenced(
         ctx,
         args.qrisStorageId,
@@ -183,6 +175,14 @@ export const updatePaymentConfig = mutation({
           code: "DUPLICATE_PROOF_FILE",
           error: "This QRIS image is already linked to another record.",
         };
+      }
+      const check = await validateStoredUpload(
+        ctx,
+        args.qrisStorageId,
+        "qris_image",
+      );
+      if (!check.ok) {
+        return check;
       }
     }
 
@@ -546,11 +546,6 @@ export const submitDemoProof = mutation({
     const appId = existing?.appId ?? `pay-${booking.appId}`;
 
     if (args.proofStorageId) {
-      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
-      if (!check.ok) {
-        return check;
-      }
-
       const reusedElsewhere = await isStorageIdAlreadyReferenced(
         ctx,
         args.proofStorageId,
@@ -562,6 +557,11 @@ export const submitDemoProof = mutation({
           code: "DUPLICATE_PROOF_FILE",
           error: "This receipt file has already been submitted for another record.",
         };
+      }
+
+      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
+      if (!check.ok) {
+        return check;
       }
     }
 
@@ -800,6 +800,7 @@ export const getBookingForMidtransInternal = internalQuery({
       topic: v.string(),
       amount: v.number(),
       status: v.string(),
+      existingPaymentStatus: v.optional(v.string()),
       existingOrderId: v.optional(v.string()),
       existingSnapToken: v.optional(v.string()),
       existingRedirectUrl: v.optional(v.string()),
@@ -819,6 +820,13 @@ export const getBookingForMidtransInternal = internalQuery({
       .withIndex("by_appId", (q) => q.eq("appId", args.bookingId))
       .first();
     if (!booking || booking.learnerId !== actor.appId) return null;
+    if (
+      booking.startAt <= args.nowMs ||
+      (booking.paymentDeadlineAt !== undefined &&
+        args.nowMs > booking.paymentDeadlineAt)
+    ) {
+      return null;
+    }
 
     const [tutor, course, payment] = await Promise.all([
       ctx.db
@@ -846,6 +854,7 @@ export const getBookingForMidtransInternal = internalQuery({
       topic: booking.topic,
       amount: booking.price,
       status: booking.status,
+      existingPaymentStatus: payment?.status,
       existingOrderId: payment?.midtransOrderId,
       existingSnapToken: payment?.midtransSnapToken,
       existingRedirectUrl: payment?.midtransRedirectUrl,
@@ -1006,9 +1015,19 @@ export const handleMidtransWebhookInternal = internalMutation({
       await ctx.db.patch("payments", payment._id, {
         status: "rejected",
         midtransTransactionId: args.transactionId,
+        midtransSnapToken: undefined,
+        midtransRedirectUrl: undefined,
         rejectionReason: `Midtrans transaction ${args.transactionStatus}.`,
       });
-      if (booking.status === "accepted") {
+      const deadlineReached = now >= (booking.paymentDeadlineAt ?? booking.startAt);
+      if (
+        booking.status === "accepted" &&
+        args.transactionStatus === "expire" &&
+        deadlineReached
+      ) {
+        if (booking.paymentExpiryJobId) {
+          await ctx.scheduler.cancel(booking.paymentExpiryJobId);
+        }
         await ctx.db.patch("bookings", booking._id, {
           status: "expired",
           escrowStatus: "none",

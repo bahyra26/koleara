@@ -270,8 +270,12 @@ export const getSessionDetail = query({
             proofUrl,
             midtransOrderId: paymentRow.midtransOrderId,
             midtransTransactionId: paymentRow.midtransTransactionId,
-            midtransSnapToken: paymentRow.midtransSnapToken,
-            midtransRedirectUrl: paymentRow.midtransRedirectUrl,
+            midtransSnapToken: includeProof
+              ? paymentRow.midtransSnapToken
+              : undefined,
+            midtransRedirectUrl: includeProof
+              ? paymentRow.midtransRedirectUrl
+              : undefined,
             submittedAt: paymentRow.submittedAt,
             verifiedAt: paymentRow.verifiedAt,
             paidAt: paymentRow.paidAt,
@@ -378,21 +382,29 @@ export const getTutorBusySlots = query({
     }),
   ),
   handler: async (ctx, args) => {
+    if (
+      !Number.isFinite(args.fromMs) ||
+      !Number.isFinite(args.toMs) ||
+      args.toMs <= args.fromMs
+    ) {
+      return [];
+    }
+    const clampedToMs = Math.min(args.toMs, args.fromMs + 60 * 86_400_000);
     const rows = await ctx.db
       .query("bookings")
       .withIndex("by_tutorId_and_startAt", (q) =>
         q
           .eq("tutorId", args.tutorId)
           .gte("startAt", args.fromMs - 3 * WEEK_MS - 60 * 60_000)
-          .lte("startAt", args.toMs),
+          .lte("startAt", clampedToMs),
       )
-      .take(200);
+      .take(500);
 
     return rows
       .filter((row) => ACTIVE_LOCK_STATUSES.has(row.status))
       .flatMap((row) =>
         expandBookingSlotWindows(row)
-          .filter((w) => w.endAt > args.fromMs && w.startAt <= args.toMs)
+          .filter((w) => w.endAt > args.fromMs && w.startAt <= clampedToMs)
           .map((w) => ({
             startAt: w.startAt,
             endAt: w.endAt,
@@ -963,7 +975,7 @@ export const cancelSession = mutation({
     if (
       booking.status === "paid" &&
       (booking.completedSessionsCount ?? 0) > 0 &&
-      cancelledByRole === "learner"
+      cancelledByRole !== "admin"
     ) {
       return {
         ok: false as const,
@@ -973,13 +985,41 @@ export const cancelSession = mutation({
       };
     }
 
+    const payment = await ctx.db
+      .query("payments")
+      .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
+      .first();
+
+    const pendingReceiptCancel =
+      booking.status === "accepted" &&
+      payment?.status === "pending_verification";
+
+    if (pendingReceiptCancel && cancelledByRole === "learner") {
+      return {
+        ok: false as const,
+        code: "INVALID_STATE",
+        error:
+          "Cannot cancel while your QRIS transfer receipt is awaiting admin verification.",
+      };
+    }
+
     const wasPaid = booking.status === "paid";
-    const refund = evaluateCancellationRefund({
+    const baseRefund = evaluateCancellationRefund({
       cancelledByRole,
       wasPaid,
       startAt: booking.startAt,
       nowMs: now,
     });
+    const refund = pendingReceiptCancel
+      ? {
+          refundEligible: true,
+          nextEscrowStatus: "refunded" as const,
+          reason:
+            cancelledByRole === "tutor"
+              ? "Tutor cancelled while transfer receipt was pending verification (100% refund)."
+              : "Admin cancelled pending QRIS transfer (100% refund).",
+        }
+      : baseRefund;
 
     if (booking.paymentExpiryJobId) {
       await ctx.scheduler.cancel(booking.paymentExpiryJobId);
@@ -1002,15 +1042,18 @@ export const cancelSession = mutation({
       });
     }
 
-    if (refund.refundEligible) {
-      const payment = await ctx.db
-        .query("payments")
-        .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
-        .first();
-      if (payment) {
+    if (payment) {
+      if (refund.refundEligible) {
         await ctx.db.patch("payments", payment._id, {
           status: "refunded",
           refundedAt: now,
+        });
+      } else if (!wasPaid && payment.status === "unpaid") {
+        await ctx.db.patch("payments", payment._id, {
+          status: "rejected",
+          midtransSnapToken: undefined,
+          midtransRedirectUrl: undefined,
+          rejectionReason: "Booking cancelled before payment.",
         });
       }
     }
@@ -1866,7 +1909,8 @@ export const createDirectBooking = mutation({
         other.startAt === args.startAt &&
         (other.sessionCount ?? 1) === args.sessionCount &&
         other.price === price &&
-        other.status === "accepted",
+        other.status === "accepted" &&
+        (other.paymentDeadlineAt === undefined || other.paymentDeadlineAt > now),
     );
     if (reusableUnpaid) {
       return {

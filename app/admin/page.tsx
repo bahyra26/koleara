@@ -13,9 +13,20 @@ import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
 import { useAuth } from "@/features/auth/useAuth";
 import type { PaymentMode, VerificationBadge } from "@/lib/contracts";
-import { formatIdr, formatWibDateTime } from "@/lib/formatters";
+import {
+  formatIdr,
+  formatWhatsappHref,
+  formatWibDateTime,
+  getInitials,
+} from "@/lib/formatters";
 
-type AdminTab = "tutors" | "payments" | "disputes" | "qris" | "payouts";
+type AdminTab =
+  | "tutors"
+  | "payments"
+  | "disputes"
+  | "users"
+  | "qris"
+  | "payouts";
 
 export default function AdminConsolePage() {
   const router = useRouter();
@@ -24,6 +35,7 @@ export default function AdminConsolePage() {
     sessionToken,
     hydrated,
     isAdmin,
+    viewMode,
     setViewMode,
     uploadFile,
     loginAdminWithKey,
@@ -43,6 +55,12 @@ export default function AdminConsolePage() {
     return () => window.clearTimeout(timer);
   }, [hydrated]);
 
+  useEffect(() => {
+    if (hydrated && isAdmin && viewMode !== "admin") {
+      setViewMode("admin");
+    }
+  }, [hydrated, isAdmin, viewMode, setViewMode]);
+
   const authArgs =
     hydrated && isAdmin && sessionToken ? { sessionToken } : "skip";
 
@@ -52,6 +70,7 @@ export default function AdminConsolePage() {
   const readyPayouts = useQuery(api.admin.listReadyPayouts, authArgs);
   const payoutHistory = useQuery(api.admin.listPayouts, authArgs);
   const pilotMetrics = useQuery(api.metrics.getPilotMetrics, authArgs);
+  const allUsers = useQuery(api.auth.listUsers, authArgs);
   const paymentConfig = useQuery(api.payments.getPaymentConfig, {});
 
   const approveTutor = useMutation(api.admin.approveTutorApplication);
@@ -88,11 +107,24 @@ export default function AdminConsolePage() {
     Record<string, { storageId: Id<"_storage">; fileName: string }>
   >({});
 
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState<
+    "all" | "learner" | "tutor" | "admin"
+  >("all");
+
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     tone: "neutral" | "emphasis";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (uploadedQrisPreview?.startsWith("blob:")) {
+        URL.revokeObjectURL(uploadedQrisPreview);
+      }
+    };
+  }, [uploadedQrisPreview]);
 
   const qrisMode: PaymentMode =
     qrisModeOverride ?? paymentConfig?.mode ?? "static_qris";
@@ -379,6 +411,36 @@ export default function AdminConsolePage() {
   const activeQrisSrc =
     uploadedQrisPreview ?? paymentConfig?.qrisImageUrl ?? "/qris-koleara.svg";
 
+  const userList = allUsers ?? [];
+  const learnerCount = userList.filter((u) => u.role === "learner").length;
+  const tutorCount = userList.filter((u) => u.role === "tutor").length;
+  const adminCount = userList.filter((u) =>
+    Boolean(u.isAdmin || u.role === "admin")
+  ).length;
+  const normalizedUserSearch = userSearch.trim().toLowerCase();
+  const filteredUsers = [...userList]
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+    .filter((u) => {
+      if (userRoleFilter === "learner" && u.role !== "learner") return false;
+      if (userRoleFilter === "tutor" && u.role !== "tutor") return false;
+      if (userRoleFilter === "admin" && !u.isAdmin && u.role !== "admin") {
+        return false;
+      }
+      if (!normalizedUserSearch) return true;
+      const haystack = [
+        u.name,
+        u.email,
+        u.nrp ?? "",
+        u.department ?? "",
+        u.whatsapp ?? "",
+        u.id,
+        u.cohortYear ? String(u.cohortYear) : "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(normalizedUserSearch);
+    });
+
   return (
     <section className="space-y-6 pb-12 pt-2">
       <div className="rounded-2xl border border-[#1E4761] bg-[#215273] p-6 text-white sm:p-8">
@@ -388,15 +450,20 @@ export default function AdminConsolePage() {
               Admin Operations Console
             </h1>
             <p className="mt-1 text-sm text-[#DCEAF3]">
-              Verify QRIS escrow receipts, curate ITS tutor applications, update
-              merchant QRIS settings, and disburse tutor payouts.
+              Verify QRIS escrow receipts, curate ITS tutor applications, review
+              registered users, update merchant QRIS settings, and disburse
+              tutor payouts.
             </p>
           </div>
           <button
             type="button"
             onClick={() => {
               setViewMode("user");
-              router.push("/cari");
+              router.push(
+                !user.onboardedAt || !user.whatsapp
+                  ? "/onboarding?next=%2Fcari"
+                  : "/cari"
+              );
             }}
             className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-xl border border-white/30 bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20"
           >
@@ -404,7 +471,7 @@ export default function AdminConsolePage() {
           </button>
         </div>
 
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           <div className="rounded-xl bg-[#183D56] p-4">
             <p className="text-xs text-[#DCEAF3]">Pending QRIS Receipts</p>
             <p className="mt-1 text-2xl font-bold tabular-nums">
@@ -415,6 +482,12 @@ export default function AdminConsolePage() {
             <p className="text-xs text-[#DCEAF3]">Tutor Applications</p>
             <p className="mt-1 text-2xl font-bold tabular-nums">
               {pendingApps?.length ?? 0}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#183D56] p-4">
+            <p className="text-xs text-[#DCEAF3]">Registered Users</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums">
+              {allUsers?.length ?? pilotMetrics?.totalUsers ?? 0}
             </p>
           </div>
           <div className="rounded-xl bg-[#183D56] p-4">
@@ -457,6 +530,10 @@ export default function AdminConsolePage() {
               id: "disputes",
               label: `Escrow Disputes (${disputedBookings?.length ?? 0})`,
             },
+            {
+              id: "users",
+              label: `Registered Users (${allUsers?.length ?? 0})`,
+            },
             { id: "qris", label: "Static QRIS Settings" },
             {
               id: "payouts",
@@ -481,6 +558,7 @@ export default function AdminConsolePage() {
         ))}
       </div>
 
+      <div role="tabpanel">
       {activeTab === "payments" ? (
         !pendingPayments || pendingPayments.length === 0 ? (
           <Card className="py-12 text-center">
@@ -876,6 +954,175 @@ export default function AdminConsolePage() {
         )
       ) : null}
 
+      {activeTab === "users" ? (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-[#263238]">
+                Registered ITS Users
+              </h2>
+              <p className="text-xs text-[#4A5960] tabular-nums">
+                Showing {filteredUsers.length} of {allUsers?.length ?? 0}{" "}
+                user(s)
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-[1fr_220px]">
+            <Input
+              id="admin-user-search"
+              label="Search Users"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              placeholder="Name, ITS email, NRP, department, or WhatsApp..."
+            />
+            <Select
+              id="admin-user-role-filter"
+              label="Filter by Role"
+              value={userRoleFilter}
+              onChange={(e) =>
+                setUserRoleFilter(
+                  e.target.value as "all" | "learner" | "tutor" | "admin"
+                )
+              }
+            >
+              <option value="all">
+                All Roles ({allUsers?.length ?? 0})
+              </option>
+              <option value="learner">Students ({learnerCount})</option>
+              <option value="tutor">Tutors ({tutorCount})</option>
+              <option value="admin">Admins ({adminCount})</option>
+            </Select>
+          </div>
+
+          {allUsers === undefined ? (
+            <p className="py-6 text-center text-sm text-[#4A5960]">
+              Loading registered users...
+            </p>
+          ) : filteredUsers.length === 0 ? (
+            <p className="py-6 text-center text-sm text-[#4A5960]">
+              {userList.length === 0
+                ? "No registered users found yet."
+                : "No registered users match your current search or role filter."}
+            </p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {filteredUsers.map((u) => {
+                const initials = getInitials(u.name);
+                const waHref = u.whatsapp
+                  ? formatWhatsappHref(u.whatsapp)
+                  : "";
+                const waDisplay = waHref
+                  ? waHref.slice("https://wa.me/".length)
+                  : "";
+                const isUserAdmin = Boolean(u.isAdmin || u.role === "admin");
+
+                return (
+                  <div
+                    key={u.id}
+                    className="rounded-2xl border border-[#CBD6DE] bg-[#F8FAFC] p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2.5">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#CBD6DE] bg-[#285B7B] text-xs font-semibold text-white">
+                          {u.avatarUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={u.avatarUrl}
+                              alt={u.name}
+                              width={40}
+                              height={40}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span>{initials}</span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#263238]">
+                            {u.name}
+                            {u.id === user.id ? (
+                              <span className="ml-1.5 text-xs font-normal text-[#4A5960]">
+                                (You)
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="break-all text-xs text-[#4A5960]">
+                            {u.email}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {isUserAdmin ? (
+                          <Badge variant="solid">Admin</Badge>
+                        ) : null}
+                        {u.role === "tutor" ? (
+                          <Badge variant="default">Tutor</Badge>
+                        ) : u.role === "learner" ? (
+                          <Badge variant="outline">Student</Badge>
+                        ) : null}
+                        {u.onboardedAt ? (
+                          <Badge variant="default">Onboarded</Badge>
+                        ) : (
+                          <Badge variant="muted">Pending Onboarding</Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-[#E3EAEE] pt-3 text-xs text-[#4A5960] sm:grid-cols-2">
+                      <p>
+                        NRP:{" "}
+                        <span className="font-medium text-[#263238] tabular-nums">
+                          {u.nrp ?? "-"}
+                        </span>
+                      </p>
+                      <p>
+                        Department:{" "}
+                        <span className="font-medium text-[#263238]">
+                          {u.department ?? "Not set"}
+                          {u.cohortYear ? ` (${u.cohortYear})` : ""}
+                        </span>
+                      </p>
+                      <p>
+                        WhatsApp:{" "}
+                        {waHref ? (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-9 items-center py-1 font-semibold text-[#285B7B] underline underline-offset-2 tabular-nums"
+                          >
+                            +{waDisplay}
+                          </a>
+                        ) : (
+                          <span className="font-medium text-[#263238]">
+                            Not set
+                          </span>
+                        )}
+                      </p>
+                      <p>
+                        Joined:{" "}
+                        <span className="font-medium text-[#263238] tabular-nums">
+                          {u.createdAt ? formatWibDateTime(u.createdAt) : "-"}
+                        </span>
+                      </p>
+                      <p className="sm:col-span-2">
+                        Language / ID:{" "}
+                        <span className="font-medium text-[#263238] tabular-nums">
+                          {(u.preferredLanguage ?? "id").toUpperCase()} ·{" "}
+                          <span className="font-mono">{u.id}</span>
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      ) : null}
+
       {activeTab === "qris" ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="space-y-4">
@@ -1043,7 +1290,7 @@ export default function AdminConsolePage() {
                           <input
                             id={fileInputId}
                             type="file"
-                            accept="image/*,application/pdf"
+                            accept="image/jpeg,image/png,image/webp,application/pdf"
                             onChange={(e) =>
                               handlePayoutProofUpload(item.tutorId, e)
                             }
@@ -1195,6 +1442,7 @@ export default function AdminConsolePage() {
           ) : null}
         </div>
       ) : null}
+      </div>
     </section>
   );
 }

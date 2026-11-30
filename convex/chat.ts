@@ -571,6 +571,14 @@ export const markRead = mutation({
       };
     }
 
+    const isReaderLearner = conversation.learnerId === actor.appId;
+    const currentUnread = isReaderLearner
+      ? conversation.unreadByLearner
+      : conversation.unreadByTutor;
+    if (currentUnread === 0) {
+      return { ok: true };
+    }
+
     const messages = await ctx.db
       .query("messages")
       .withIndex("by_conversationId_and_createdAt", (q) =>
@@ -585,7 +593,6 @@ export const markRead = mutation({
       }
     }
 
-    const isReaderLearner = conversation.learnerId === actor.appId;
     await ctx.db.patch(
       "conversations",
       conversation._id,
@@ -689,8 +696,8 @@ export const getConversationDetail = query({
               : undefined,
           midtransOrderId: p.midtransOrderId,
           midtransTransactionId: p.midtransTransactionId,
-          midtransSnapToken: p.midtransSnapToken,
-          midtransRedirectUrl: p.midtransRedirectUrl,
+          midtransSnapToken: isLearner ? p.midtransSnapToken : undefined,
+          midtransRedirectUrl: isLearner ? p.midtransRedirectUrl : undefined,
           submittedAt: p.submittedAt,
           verifiedAt: p.verifiedAt,
           paidAt: p.paidAt,

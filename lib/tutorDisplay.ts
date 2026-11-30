@@ -13,12 +13,6 @@ export function formatCourseOptionLabel(
   return course.code ? `${course.name} (${course.code})` : course.name;
 }
 
-export function formatCourseTabLabel(
-  course: Pick<Course, "id" | "name">
-): string {
-  return course.name;
-}
-
 export function formatDepartmentLabel(department: string): string {
   return department.trim() || "ITS";
 }
@@ -59,17 +53,6 @@ export function formatTutorLocationLabel(location?: TutorLocation): string {
     default:
       return "Online & Offline (ITS)";
   }
-}
-
-export type BioSegment = {
-  text: string;
-  highlight?: boolean;
-};
-
-export function getTutorBioSegments(
-  tutor: Pick<Tutor, "id" | "bio">
-): BioSegment[] {
-  return [{ text: tutor.bio }];
 }
 
 export type TimeSlotCell = {

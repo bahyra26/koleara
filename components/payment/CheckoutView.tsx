@@ -24,7 +24,7 @@ export function CheckoutView() {
 
 function CheckoutContent({ bookingId }: { bookingId: string }) {
   const router = useRouter();
-  const { user, isAdmin, hydrated } = useAuth();
+  const { user, isAdmin, viewMode, hydrated } = useAuth();
   const {
     data,
     startPayment,
@@ -281,7 +281,7 @@ function CheckoutContent({ bookingId }: { bookingId: string }) {
             ) : null}
           </Card>
 
-          {isAdmin ? (
+          {isAdmin && viewMode === "admin" ? (
             <Card className="space-y-3 bg-[#F5F9FC]">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[#263238]">

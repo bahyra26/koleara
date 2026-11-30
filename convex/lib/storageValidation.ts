@@ -112,13 +112,13 @@ const QRIS_IMAGE_MIME_TYPES = new Set([
   "image/jpg",
   "image/png",
   "image/webp",
-  "image/svg+xml",
 ]);
 
 export async function validateStoredUpload(
   ctx: MutationCtx,
   storageId: Id<"_storage">,
   kind: "proof" | "qris_image" = "proof",
+  options?: { deleteOnInvalid?: boolean },
 ): Promise<
   | { ok: true }
   | {
@@ -127,6 +127,7 @@ export async function validateStoredUpload(
       error: string;
     }
 > {
+  const deleteOnInvalid = options?.deleteOnInvalid ?? true;
   const meta = await ctx.db.system.get("_storage", storageId);
   if (!meta) {
     return {
@@ -138,7 +139,9 @@ export async function validateStoredUpload(
 
   if (typeof meta.size === "number") {
     if (meta.size <= 0 || meta.size > MAX_UPLOAD_BYTES) {
-      await ctx.storage.delete(storageId);
+      if (deleteOnInvalid) {
+        await ctx.storage.delete(storageId);
+      }
       return {
         ok: false,
         code: "FILE_TOO_LARGE",
@@ -147,21 +150,24 @@ export async function validateStoredUpload(
     }
   }
 
-  if (typeof meta.contentType === "string" && meta.contentType.trim() !== "") {
-    const normalizedMime = meta.contentType.split(";")[0]!.trim().toLowerCase();
-    const allowed =
-      kind === "qris_image" ? QRIS_IMAGE_MIME_TYPES : PROOF_MIME_TYPES;
-    if (!allowed.has(normalizedMime)) {
+  const normalizedMime =
+    typeof meta.contentType === "string"
+      ? meta.contentType.split(";")[0]!.trim().toLowerCase()
+      : "";
+  const allowed =
+    kind === "qris_image" ? QRIS_IMAGE_MIME_TYPES : PROOF_MIME_TYPES;
+  if (!normalizedMime || !allowed.has(normalizedMime)) {
+    if (deleteOnInvalid) {
       await ctx.storage.delete(storageId);
-      return {
-        ok: false,
-        code: "INVALID_FILE_TYPE",
-        error:
-          kind === "qris_image"
-            ? "Unsupported QRIS image format. Upload PNG, JPG, WebP, or SVG."
-            : "Unsupported file format. Upload JPG, PNG, WebP, or PDF (max 5 MB).",
-      };
     }
+    return {
+      ok: false,
+      code: "INVALID_FILE_TYPE",
+      error:
+        kind === "qris_image"
+          ? "Unsupported QRIS image format. Upload PNG, JPG, or WebP."
+          : "Unsupported file format. Upload JPG, PNG, WebP, or PDF (max 5 MB).",
+    };
   }
 
   return { ok: true };

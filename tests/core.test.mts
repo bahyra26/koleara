@@ -3,6 +3,7 @@ import { beforeEach, describe, it } from "node:test";
 import {
   formatIdr,
   formatShortName,
+  formatWhatsappHref,
   formatWibClockTime,
   parseWibDateTimeLocal,
   resolveNextSlotTimestampWib,
@@ -39,7 +40,10 @@ import {
 } from "@/lib/validators";
 import { computePilotMetrics } from "@/lib/metrics";
 import { POST as MIDTRANS_WEBHOOK_POST } from "@/app/api/midtrans/webhook/route";
-import { isDemoFallbackAllowed } from "@/convex/lib/auth";
+import {
+  isAdminRequestAuthorized,
+  isDemoFallbackAllowed,
+} from "@/convex/lib/auth";
 import { buildMimeEmail, isValidSmtpEmailAddress } from "@/convex/lib/mime";
 import { validateStoredUpload } from "@/convex/lib/storageValidation";
 import {
@@ -49,6 +53,7 @@ import {
 import {
   getMe,
   getUserById,
+  listUsers,
   loginAdminWithKey,
   revokeExpiredSession,
   updateOnboardingProfile,
@@ -74,6 +79,7 @@ import {
 import {
   createPayoutBatch,
   listDisputedBookings,
+  listPendingPayments,
   listReadyPayouts,
   rejectTutorApplication,
   resolveDispute,
@@ -2753,9 +2759,260 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
       }
       const stillAllowedAdmin = await invokeConvex<
         Record<string, unknown>,
-        { ok: boolean }
+        { ok: boolean; data?: { sessionToken: string } }
       >(loginAdminWithKey, ctx, { adminKey: "rahasia-admin-koleara" });
       assert.equal(stillAllowedAdmin.ok, true);
+
+      // 8b. Admin user directory rejects unauthenticated & learner callers, and returns full user list with private details to admin
+      const anonUsers = await invokeConvex<
+        Record<string, unknown>,
+        Array<unknown>
+      >(listUsers, ctx, {});
+      assert.equal(anonUsers.length, 0);
+
+      const learnerListUsers = await invokeConvex<
+        Record<string, unknown>,
+        Array<unknown>
+      >(listUsers, ctx, { sessionToken: learnerToken });
+      assert.equal(learnerListUsers.length, 0);
+
+      const adminUserList = await invokeConvex<
+        Record<string, unknown>,
+        Array<{
+          id: string;
+          role: string;
+          isAdmin?: boolean;
+          whatsapp?: string;
+        }>
+      >(listUsers, ctx, { sessionToken: stillAllowedAdmin.data!.sessionToken });
+      assert.equal(adminUserList.length >= 3, true);
+      assert.equal(
+        adminUserList.find((u) => u.id === "user-l1")?.whatsapp,
+        "62811999888"
+      );
+      assert.equal(
+        adminUserList.find((u) => u.id === "user-t1")?.role,
+        "tutor"
+      );
+      assert.equal(
+        adminUserList.some((u) => Boolean(u.isAdmin || u.role === "admin")),
+        true
+      );
+      const adminSessionToken = stillAllowedAdmin.data!.sessionToken;
+
+      // 9. Storage MIME fails closed and referenced blobs are never deleted by another caller
+      const untypedBlobId = await ctx.db.insert("_storage", {
+        sha256: "untyped",
+        size: 1024,
+      });
+      const untypedCheck = await validateStoredUpload(
+        ctx as never,
+        untypedBlobId as never,
+        "proof"
+      );
+      assert.equal(untypedCheck.ok, false);
+      if (!untypedCheck.ok) assert.equal(untypedCheck.code, "INVALID_FILE_TYPE");
+      assert.equal(await ctx.db.system.get("_storage", untypedBlobId), null);
+
+      const svgBlobId = await ctx.db.insert("_storage", {
+        sha256: "svg",
+        size: 2048,
+        contentType: "image/svg+xml",
+      });
+      const svgCheck = await validateStoredUpload(
+        ctx as never,
+        svgBlobId as never,
+        "qris_image"
+      );
+      assert.equal(svgCheck.ok, false);
+      if (!svgCheck.ok) assert.equal(svgCheck.code, "INVALID_FILE_TYPE");
+      assert.equal(await ctx.db.system.get("_storage", svgBlobId), null);
+
+      const merchantQrisBlobId = await ctx.db.insert("_storage", {
+        sha256: "merchant-qris",
+        size: 4096,
+        contentType: "image/svg+xml",
+      });
+      const existingConfigDoc = await ctx.db
+        .query("paymentConfigs")
+        .withIndex("by_key", (q: MockIndexRangeBuilder) => q.eq("key", "default"))
+        .first();
+      if (existingConfigDoc) {
+        await ctx.db.patch("paymentConfigs", existingConfigDoc._id, {
+          qrisStorageId: merchantQrisBlobId,
+          updatedAt: Date.now(),
+        });
+      } else {
+        await ctx.db.insert("paymentConfigs", {
+          key: "default",
+          mode: "static_qris",
+          merchantName: "KOLEARA ITS",
+          instructions: "Scan QRIS KOLEARA.",
+          qrisStorageId: merchantQrisBlobId,
+          updatedAt: Date.now(),
+        });
+      }
+      const hijackApp = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(submitApplication, ctx, {
+        sessionToken: learnerToken,
+        userId: "user-l1",
+        name: "Rayyan Ahmad",
+        courseIds: ["course-kalkulus-1"],
+        topics: ["Limit & Kekontinuan"],
+        bio: "Experienced peer tutor for Calculus 1 problem sets.",
+        hourlyRate: 40000,
+        slots: ["Senin 19:00 WIB"],
+        proofStorageId: merchantQrisBlobId,
+      });
+      assert.equal(hijackApp.ok, false);
+      assert.equal(hijackApp.code, "DUPLICATE_PROOF_FILE");
+      assert.notEqual(
+        await ctx.db.system.get("_storage", merchantQrisBlobId),
+        null
+      );
+
+      // 10. Pending QRIS receipt cannot be self-cancelled by learner; tutor cancel refunds and clears the admin queue
+      await ctx.db.insert("bookings", {
+        appId: "bk-pending-cancel",
+        conversationId: "conv-ro",
+        learnerId: "user-l1",
+        tutorId: "tutor-t1",
+        courseId: "course-kalkulus-1",
+        topic: "Limit & Kekontinuan",
+        startAt: Date.now() + 3 * 86_400_000,
+        paymentDeadlineAt: Date.now() + 86_400_000,
+        durationMinutes: 60,
+        price: 45000,
+        status: "accepted",
+        escrowStatus: "none",
+        createdAt: Date.now(),
+      });
+      const pendingPayDoc = await ctx.db.insert("payments", {
+        appId: "pay-bk-pending-cancel",
+        bookingId: "bk-pending-cancel",
+        amount: 45000,
+        status: "pending_verification",
+        submittedAt: Date.now(),
+      });
+      const learnerCancel = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(cancelSession, ctx, {
+        bookingId: "bk-pending-cancel",
+        sessionToken: learnerToken,
+      });
+      assert.equal(learnerCancel.ok, false);
+      assert.equal(learnerCancel.code, "INVALID_STATE");
+
+      const tutorCancel = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { refundEligible: boolean } }
+      >(cancelSession, ctx, {
+        bookingId: "bk-pending-cancel",
+        sessionToken: tutorToken,
+      });
+      assert.equal(tutorCancel.ok, true);
+      assert.equal(tutorCancel.data?.refundEligible, true);
+      assert.equal(
+        (await ctx.db.get("payments", pendingPayDoc))?.status,
+        "refunded"
+      );
+      const queueAfterCancel = await invokeConvex<
+        Record<string, unknown>,
+        Array<{ bookingId: string }>
+      >(listPendingPayments, ctx, { sessionToken: adminSessionToken });
+      assert.equal(
+        queueAfterCancel.some((p) => p.bookingId === "bk-pending-cancel"),
+        false
+      );
+
+      // 11. Session token reused as adminKey never burns the global admin lockout
+      for (let i = 1; i <= 6; i += 1) {
+        const collision = await isAdminRequestAuthorized(ctx as never, {
+          sessionToken: learnerToken,
+          adminKey: learnerToken,
+          nowMs: Date.now(),
+        });
+        assert.equal(collision.authorized, false);
+      }
+      const adminAfterCollision = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(loginAdminWithKey, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(adminAfterCollision.ok, true);
+
+      assert.equal(
+        formatWhatsappHref("0812-3456-7890"),
+        "https://wa.me/6281234567890"
+      );
+      assert.equal(
+        formatWhatsappHref("81234567890"),
+        "https://wa.me/6281234567890"
+      );
+
+      // 12. Tutor-admin keeps role "tutor" across key login and appears in role=admin directory
+      const keyAdminDoc = await ctx.db
+        .query("users")
+        .withIndex("by_email", (q: MockIndexRangeBuilder) =>
+          q.eq("email", "0000000000@student.its.ac.id")
+        )
+        .first();
+      assert.notEqual(keyAdminDoc, null);
+      await ctx.db.patch("users", keyAdminDoc!._id, {
+        role: "tutor",
+        isAdmin: true,
+      });
+      const tutorAdminLogin = await invokeConvex<
+        Record<string, unknown>,
+        {
+          ok: boolean;
+          data?: {
+            sessionToken: string;
+            user: { role: string; isAdmin?: boolean };
+          };
+        }
+      >(loginAdminWithKey, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(tutorAdminLogin.ok, true);
+      assert.equal(tutorAdminLogin.data?.user.role, "tutor");
+      assert.equal(tutorAdminLogin.data?.user.isAdmin, true);
+
+      const adminDirectory = await invokeConvex<
+        Record<string, unknown>,
+        Array<{ email: string; role: string; isAdmin?: boolean }>
+      >(listUsers, ctx, {
+        sessionToken: tutorAdminLogin.data!.sessionToken,
+        role: "admin",
+      });
+      assert.equal(
+        adminDirectory.some(
+          (u) =>
+            u.email === "0000000000@student.its.ac.id" &&
+            u.role === "tutor" &&
+            u.isAdmin === true
+        ),
+        true
+      );
+      assert.equal(
+        adminDirectory.every((u) => Boolean(u.isAdmin || u.role === "admin")),
+        true
+      );
+
+      const prevConvexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
+      process.env.NEXT_PUBLIC_CONVEX_URL = "http://127.0.0.1:1";
+      try {
+        const restAdmins = await GET(
+          new Request("http://localhost:3000/api/users?role=admin", {
+            headers: { "x-admin-key": "rahasia-admin-koleara" },
+          }),
+          { params: Promise.resolve({ slug: ["users"] }) }
+        );
+        assert.equal(restAdmins.status, 200);
+      } finally {
+        if (prevConvexUrl === undefined) delete process.env.NEXT_PUBLIC_CONVEX_URL;
+        else process.env.NEXT_PUBLIC_CONVEX_URL = prevConvexUrl;
+      }
 
       for (let i = 1; i <= 5; i += 1) {
         const wrongMut = await invokeConvex<

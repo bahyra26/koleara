@@ -332,6 +332,18 @@ export function Header() {
       rightSlot={
         user ? (
           <>
+            {isAdmin && viewMode === "user" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("admin");
+                  router.push("/admin");
+                }}
+                className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-full border border-[#3979A5] bg-[#EAF2F7] px-3.5 py-1 text-[13.5px] font-semibold text-[#215273] transition-colors hover:bg-[#DCEAF3]"
+              >
+                Admin Console
+              </button>
+            ) : null}
             <Link
               href="/chat"
               className="site-chat-link inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-2 text-[16px] font-medium text-[#285B7B] transition-colors hover:text-[#3979A5]"
@@ -346,7 +358,7 @@ export function Header() {
             <Link
               href="/onboarding"
               className="site-user-link inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-[14.5px] font-medium text-[#5B686D] transition-colors hover:text-[#3979A5]"
-              title={`${user.name} — Edit profile`}
+              title={`${user.name}: Edit profile`}
             >
               <span>{formatShortName(user.name)}</span>
             </Link>
@@ -467,7 +479,11 @@ export function Header() {
                         } else {
                           setViewMode("user");
                           setMenuOpenPath(null);
-                          router.push("/cari");
+                          router.push(
+                            !user.onboardedAt || !user.whatsapp
+                              ? "/onboarding?next=%2Fcari"
+                              : "/cari"
+                          );
                         }
                       }}
                       className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-[14px] border border-[#3979A5] bg-[#EAF2F7] px-5 text-[14px] font-semibold text-[#215273]"

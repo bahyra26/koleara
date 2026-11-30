@@ -34,9 +34,13 @@ function OnboardingForm() {
   useEffect(() => {
     if (!hydrated) return;
     if (!user) {
-      router.replace(`/login?next=${encodeURIComponent("/onboarding")}`);
+      const onboardingTarget =
+        returnPath && returnPath !== "/cari"
+          ? `/onboarding?next=${encodeURIComponent(returnPath)}`
+          : "/onboarding";
+      router.replace(`/login?next=${encodeURIComponent(onboardingTarget)}`);
     }
-  }, [hydrated, user, router]);
+  }, [hydrated, user, router, returnPath]);
 
   if (!hydrated || !user) {
     return (

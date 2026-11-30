@@ -10,6 +10,7 @@ import {
   isStorageIdAlreadyReferenced,
   validateStoredUpload,
 } from "./lib/storageValidation";
+import { buildTutorScheduleMatrix } from "../lib/tutorDisplay";
 import { rankVerifiedTutors } from "./matching";
 import { languageValidator, tutorLocationValidator } from "./schema";
 import {
@@ -103,12 +104,20 @@ export const searchTutors = query({
     }),
   ),
   handler: async (ctx, args) => {
+    const maxBudget =
+      typeof args.maxBudget === "number" && Number.isFinite(args.maxBudget)
+        ? Math.max(0, args.maxBudget)
+        : null;
     const [courseRows, tutorRows] = await Promise.all([
       ctx.db.query("courses").take(50),
       ctx.db
         .query("tutors")
-        .withIndex("by_verified_and_hourlyRate", (q) => q.eq("verified", true))
-        .take(100),
+        .withIndex("by_verified_and_hourlyRate", (q) =>
+          maxBudget !== null
+            ? q.eq("verified", true).lte("hourlyRate", maxBudget)
+            : q.eq("verified", true),
+        )
+        .take(300),
     ]);
 
     const courses = courseRows.map((c) => ({
@@ -240,7 +249,7 @@ export const upsertTutorAvailabilitySlots = mutation({
       )
       .take(100);
     for (const row of existing) {
-      await ctx.db.patch("availabilitySlots", row._id, { isActive: false });
+      await ctx.db.delete("availabilitySlots", row._id);
     }
 
     const DAY_NAMES_ID = [
@@ -449,6 +458,14 @@ export const submitApplication = mutation({
         error: "Add at least one available weekly time slot.",
       };
     }
+    if (buildTutorScheduleMatrix({ id: "tmp", slots: cleanSlots }).length === 0) {
+      return {
+        ok: false as const,
+        code: "INVALID_INPUT",
+        error:
+          "Use valid weekly slots such as 'Senin 19:00 WIB' or 'Wed 18:30 WIB'.",
+      };
+    }
 
     if (args.appId !== undefined && !isValidAppId(args.appId)) {
       return {
@@ -469,10 +486,6 @@ export const submitApplication = mutation({
     const appId = args.appId ?? generateAppId("app-tutor", now);
 
     if (args.proofStorageId) {
-      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
-      if (!check.ok) {
-        return check;
-      }
       const reused = await isStorageIdAlreadyReferenced(
         ctx,
         args.proofStorageId,
@@ -484,6 +497,10 @@ export const submitApplication = mutation({
           code: "DUPLICATE_PROOF_FILE",
           error: "This credential file is already linked to another record.",
         };
+      }
+      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
+      if (!check.ok) {
+        return check;
       }
     }
 
@@ -510,6 +527,9 @@ export const submitApplication = mutation({
           error: "Application ID is already in use.",
         };
       }
+      const proofUrl = existing.proofStorageId
+        ? ((await ctx.storage.getUrl(existing.proofStorageId)) ?? undefined)
+        : undefined;
       return {
         ok: true as const,
         data: {
@@ -528,6 +548,7 @@ export const submitApplication = mutation({
           slots: existing.slots,
           proofStorageId: existing.proofStorageId,
           proofFileName: existing.proofFileName,
+          proofUrl,
           payoutBankOrWallet: existing.payoutBankOrWallet,
           payoutAccountName: existing.payoutAccountName,
           payoutAccountNumber: existing.payoutAccountNumber,

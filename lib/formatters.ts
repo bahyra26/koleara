@@ -165,3 +165,19 @@ export function formatShortName(
   }
   return picked.join(" ");
 }
+
+export function formatWhatsappHref(
+  rawNumber: string,
+  prefillMessage?: string
+): string {
+  const digits = rawNumber.replace(/\D/g, "");
+  if (!digits) return "";
+  const normalized = digits.startsWith("0")
+    ? `62${digits.slice(1)}`
+    : digits.startsWith("62")
+      ? digits
+      : `62${digits}`;
+  return `https://wa.me/${normalized}${
+    prefillMessage ? `?text=${encodeURIComponent(prefillMessage)}` : ""
+  }`;
+}

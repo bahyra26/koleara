@@ -216,7 +216,7 @@ export const REST_ENDPOINTS_CATALOG: RestEndpointDoc[] = [
     convexFunction: "auth:listUsers (QUERY)",
     summary: "Ambil daftar seluruh akun pengguna (Mahasiswa & Tutor)",
     description:
-      "Mengambil daftar akun pengguna terdaftar. Dapat difilter berdasarkan `role` (`learner` atau `tutor`).",
+      "Mengambil daftar akun pengguna terdaftar. Dapat difilter berdasarkan `role` (`learner`, `tutor`, atau `admin`).",
     pathParams: [],
     queryParams: [
       {
@@ -224,7 +224,7 @@ export const REST_ENDPOINTS_CATALOG: RestEndpointDoc[] = [
         type: "string",
         required: false,
         defaultValue: "",
-        description: "Filter peran pengguna: `learner` atau `tutor`",
+        description: "Filter peran pengguna: `learner`, `tutor`, atau `admin`",
       },
     ],
     bodyFields: [],

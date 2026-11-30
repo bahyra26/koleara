@@ -9,6 +9,7 @@ function getConvexSiteUrl(): string | undefined {
     process.env.NEXT_PUBLIC_CONVEX_URL
       ?.trim()
       .replace(".convex.cloud", ".convex.site")
+      .replace(":3210", ":3211")
   );
 }
 

@@ -70,7 +70,7 @@ export async function hasTutorScheduleConflict(
         .gt("startAt", windowStart)
         .lt("startAt", windowEnd),
     )
-    .take(100);
+    .take(1000);
 
   return tutorBookings.some((other) => {
     if (params.excludeBookingAppId && other.appId === params.excludeBookingAppId) {

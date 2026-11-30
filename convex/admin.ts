@@ -194,6 +194,16 @@ export const approveTutorApplication = mutation({
     let tutorDocId = existingTutor?._id;
 
     if (existingTutor) {
+      const oldSlots = await ctx.db
+        .query("availabilitySlots")
+        .withIndex("by_tutorId_and_isActive", (q) =>
+          q.eq("tutorId", existingTutor.appId).eq("isActive", true),
+        )
+        .take(100);
+      for (const slotRow of oldSlots) {
+        await ctx.db.delete("availabilitySlots", slotRow._id);
+      }
+
       await ctx.db.patch("tutors", existingTutor._id, {
         name: application.name,
         department: rawDept,
@@ -394,69 +404,129 @@ export const listPendingPayments = query({
       .order("desc")
       .take(100);
 
-    return await Promise.all(
-      rows.map(async (row) => {
-        const [proofUrl, booking] = await Promise.all([
+    const uniqueBookingIds = Array.from(new Set(rows.map((r) => r.bookingId)));
+    const [proofUrls, bookingDocs] = await Promise.all([
+      Promise.all(
+        rows.map((row) =>
           row.proofStorageId
             ? ctx.storage.getUrl(row.proofStorageId)
             : Promise.resolve(null),
+        ),
+      ),
+      Promise.all(
+        uniqueBookingIds.map((bookingId) =>
           ctx.db
             .query("bookings")
-            .withIndex("by_appId", (q) => q.eq("appId", row.bookingId))
+            .withIndex("by_appId", (q) => q.eq("appId", bookingId))
             .first(),
-        ]);
+        ),
+      ),
+    ]);
 
-        const [learner, tutor, course] = booking
-          ? await Promise.all([
-              ctx.db
-                .query("users")
-                .withIndex("by_appId", (q) => q.eq("appId", booking.learnerId))
-                .first(),
-              ctx.db
-                .query("tutors")
-                .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
-                .first(),
-              ctx.db
-                .query("courses")
-                .withIndex("by_appId", (q) => q.eq("appId", booking.courseId))
-                .first(),
-            ])
-          : [null, null, null];
-
-        return {
-          id: row.appId,
-          bookingId: row.bookingId,
-          amount: row.amount,
-          status: row.status,
-          paymentMethod: row.paymentMethod,
-          proofName: row.proofName,
-          proofStorageId: row.proofStorageId,
-          proofUrl: proofUrl ?? undefined,
-          midtransOrderId: row.midtransOrderId,
-          midtransTransactionId: row.midtransTransactionId,
-          midtransSnapToken: row.midtransSnapToken,
-          midtransRedirectUrl: row.midtransRedirectUrl,
-          submittedAt: row.submittedAt,
-          verifiedAt: row.verifiedAt,
-          paidAt: row.paidAt,
-          refundedAt: row.refundedAt,
-          rejectionReason: row.rejectionReason,
-          learnerId: booking?.learnerId,
-          learnerName: learner?.name,
-          learnerEmail: learner?.email,
-          learnerNrp: learner?.nrp,
-          learnerDepartment: learner?.department,
-          learnerWhatsapp: learner?.whatsapp,
-          tutorId: booking?.tutorId,
-          tutorName: tutor?.name,
-          courseName: course?.name,
-          topic: booking?.topic,
-          startAt: booking?.startAt,
-          sessionCount: booking?.sessionCount,
-          meetingMode: booking?.meetingMode,
-        };
-      }),
+    const bookingByAppId = new Map(
+      bookingDocs
+        .filter((b): b is NonNullable<typeof b> => Boolean(b))
+        .map((b) => [b.appId, b]),
     );
+    const activeBookings = Array.from(bookingByAppId.values());
+    const uniqueLearnerIds = Array.from(
+      new Set(activeBookings.map((b) => b.learnerId)),
+    );
+    const uniqueTutorIds = Array.from(
+      new Set(activeBookings.map((b) => b.tutorId)),
+    );
+    const uniqueCourseIds = Array.from(
+      new Set(activeBookings.map((b) => b.courseId)),
+    );
+
+    const [learnerDocs, tutorDocs, courseDocs] = await Promise.all([
+      Promise.all(
+        uniqueLearnerIds.map((learnerId) =>
+          ctx.db
+            .query("users")
+            .withIndex("by_appId", (q) => q.eq("appId", learnerId))
+            .first(),
+        ),
+      ),
+      Promise.all(
+        uniqueTutorIds.map((tutorId) =>
+          ctx.db
+            .query("tutors")
+            .withIndex("by_appId", (q) => q.eq("appId", tutorId))
+            .first(),
+        ),
+      ),
+      Promise.all(
+        uniqueCourseIds.map((courseId) =>
+          ctx.db
+            .query("courses")
+            .withIndex("by_appId", (q) => q.eq("appId", courseId))
+            .first(),
+        ),
+      ),
+    ]);
+
+    const learnerByAppId = new Map(
+      learnerDocs
+        .filter((u): u is NonNullable<typeof u> => Boolean(u))
+        .map((u) => [u.appId, u]),
+    );
+    const tutorByAppId = new Map(
+      tutorDocs
+        .filter((t): t is NonNullable<typeof t> => Boolean(t))
+        .map((t) => [t.appId, t]),
+    );
+    const courseByAppId = new Map(
+      courseDocs
+        .filter((c): c is NonNullable<typeof c> => Boolean(c))
+        .map((c) => [c.appId, c]),
+    );
+
+    return rows.map((row, idx) => {
+      const booking = bookingByAppId.get(row.bookingId) ?? null;
+      const learner = booking
+        ? (learnerByAppId.get(booking.learnerId) ?? null)
+        : null;
+      const tutor = booking
+        ? (tutorByAppId.get(booking.tutorId) ?? null)
+        : null;
+      const course = booking
+        ? (courseByAppId.get(booking.courseId) ?? null)
+        : null;
+
+      return {
+        id: row.appId,
+        bookingId: row.bookingId,
+        amount: row.amount,
+        status: row.status,
+        paymentMethod: row.paymentMethod,
+        proofName: row.proofName,
+        proofStorageId: row.proofStorageId,
+        proofUrl: proofUrls[idx] ?? undefined,
+        midtransOrderId: row.midtransOrderId,
+        midtransTransactionId: row.midtransTransactionId,
+        midtransSnapToken: row.midtransSnapToken,
+        midtransRedirectUrl: row.midtransRedirectUrl,
+        submittedAt: row.submittedAt,
+        verifiedAt: row.verifiedAt,
+        paidAt: row.paidAt,
+        refundedAt: row.refundedAt,
+        rejectionReason: row.rejectionReason,
+        learnerId: booking?.learnerId,
+        learnerName: learner?.name,
+        learnerEmail: learner?.email,
+        learnerNrp: learner?.nrp,
+        learnerDepartment: learner?.department,
+        learnerWhatsapp: learner?.whatsapp,
+        tutorId: booking?.tutorId,
+        tutorName: tutor?.name,
+        courseName: course?.name,
+        topic: booking?.topic,
+        startAt: booking?.startAt,
+        sessionCount: booking?.sessionCount,
+        meetingMode: booking?.meetingMode,
+      };
+    });
   },
 });
 
@@ -562,16 +632,16 @@ export const createPayoutBatch = mutation({
     }
 
     if (args.proofStorageId) {
-      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
-      if (!check.ok) {
-        return check;
-      }
       if (await isStorageIdAlreadyReferenced(ctx, args.proofStorageId)) {
         return {
           ok: false as const,
           code: "DUPLICATE_PROOF_FILE",
           error: "This payout receipt file is already linked to another record.",
         };
+      }
+      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
+      if (!check.ok) {
+        return check;
       }
     }
 
@@ -774,55 +844,76 @@ export const listDisputedBookings = query({
       .order("desc")
       .take(100);
 
-    return await Promise.all(
-      rows.map(async (row) => {
-        const [learner, tutor] = await Promise.all([
+    const uniqueLearnerIds = Array.from(new Set(rows.map((r) => r.learnerId)));
+    const uniqueTutorIds = Array.from(new Set(rows.map((r) => r.tutorId)));
+    const [learnerDocs, tutorDocs] = await Promise.all([
+      Promise.all(
+        uniqueLearnerIds.map((learnerId) =>
           ctx.db
             .query("users")
-            .withIndex("by_appId", (q) => q.eq("appId", row.learnerId))
+            .withIndex("by_appId", (q) => q.eq("appId", learnerId))
             .first(),
+        ),
+      ),
+      Promise.all(
+        uniqueTutorIds.map((tutorId) =>
           ctx.db
             .query("tutors")
-            .withIndex("by_appId", (q) => q.eq("appId", row.tutorId))
+            .withIndex("by_appId", (q) => q.eq("appId", tutorId))
             .first(),
-        ]);
-        return {
-          booking: {
-            id: row.appId,
-            conversationId: row.conversationId,
-            learnerId: row.learnerId,
-            tutorId: row.tutorId,
-            courseId: row.courseId,
-            topic: row.topic,
-            startAt: row.startAt,
-            durationMinutes: row.durationMinutes,
-            sessionCount: row.sessionCount,
-            completedSessionsCount: row.completedSessionsCount,
-            price: row.price,
-            meetingMode: row.meetingMode,
-            brief: row.brief,
-            difficultyTier: row.difficultyTier,
-            diagnosticNotes: row.diagnosticNotes,
-            agreedNoJoki: row.agreedNoJoki,
-            meetingLink: row.meetingLink,
-            status: row.status,
-            escrowStatus: row.escrowStatus,
-            declineReason: row.declineReason,
-            paymentDeadlineAt: row.paymentDeadlineAt,
-            acceptedAt: row.acceptedAt,
-            paidAt: row.paidAt,
-            tutorMarkedDoneAt: row.tutorMarkedDoneAt,
-            completedAt: row.completedAt,
-            cancelledAt: row.cancelledAt,
-            cancelledBy: row.cancelledBy,
-            createdAt: row.createdAt,
-          },
-          learnerName: learner?.name ?? row.learnerId,
-          learnerEmail: learner?.email ?? "-",
-          tutorName: tutor?.name ?? row.tutorId,
-        };
-      }),
+        ),
+      ),
+    ]);
+    const learnerByAppId = new Map(
+      learnerDocs
+        .filter((u): u is NonNullable<typeof u> => Boolean(u))
+        .map((u) => [u.appId, u]),
     );
+    const tutorByAppId = new Map(
+      tutorDocs
+        .filter((t): t is NonNullable<typeof t> => Boolean(t))
+        .map((t) => [t.appId, t]),
+    );
+
+    return rows.map((row) => {
+      const learner = learnerByAppId.get(row.learnerId) ?? null;
+      const tutor = tutorByAppId.get(row.tutorId) ?? null;
+      return {
+        booking: {
+          id: row.appId,
+          conversationId: row.conversationId,
+          learnerId: row.learnerId,
+          tutorId: row.tutorId,
+          courseId: row.courseId,
+          topic: row.topic,
+          startAt: row.startAt,
+          durationMinutes: row.durationMinutes,
+          sessionCount: row.sessionCount,
+          completedSessionsCount: row.completedSessionsCount,
+          price: row.price,
+          meetingMode: row.meetingMode,
+          brief: row.brief,
+          difficultyTier: row.difficultyTier,
+          diagnosticNotes: row.diagnosticNotes,
+          agreedNoJoki: row.agreedNoJoki,
+          meetingLink: row.meetingLink,
+          status: row.status,
+          escrowStatus: row.escrowStatus,
+          declineReason: row.declineReason,
+          paymentDeadlineAt: row.paymentDeadlineAt,
+          acceptedAt: row.acceptedAt,
+          paidAt: row.paidAt,
+          tutorMarkedDoneAt: row.tutorMarkedDoneAt,
+          completedAt: row.completedAt,
+          cancelledAt: row.cancelledAt,
+          cancelledBy: row.cancelledBy,
+          createdAt: row.createdAt,
+        },
+        learnerName: learner?.name ?? row.learnerId,
+        learnerEmail: learner?.email ?? "-",
+        tutorName: tutor?.name ?? row.tutorId,
+      };
+    });
   },
 });
 

@@ -62,18 +62,18 @@ export const getPilotMetrics = query({
       bookings,
       reviews,
     ] = await Promise.all([
-      ctx.db.query("users").order("desc").take(500),
+      ctx.db.query("users").order("desc").take(2500),
       ctx.db
         .query("tutors")
         .withIndex("by_verified_and_hourlyRate", (q) => q.eq("verified", true))
-        .take(200),
+        .take(300),
       ctx.db
         .query("tutorApplications")
         .withIndex("by_status_and_createdAt", (q) => q.eq("status", "pending"))
         .take(200),
       ctx.db.query("conversations").order("desc").take(500),
       ctx.db.query("messages").order("desc").take(1000),
-      ctx.db.query("bookings").order("desc").take(1000),
+      ctx.db.query("bookings").order("desc").take(2500),
       ctx.db.query("sessionReviews").order("desc").take(1000),
     ]);
 
