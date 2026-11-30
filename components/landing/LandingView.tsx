@@ -7,19 +7,16 @@ import { useAuth } from "@/features/auth/useAuth";
 
 const HERO_STATS = [
   {
-    value: "72.9%",
-    description:
-      "Freshmen identify Physics or Calculus as their most difficult course.",
+    value: "71,1%",
+    description: "Freshmen feel that physics is the most difficult course.",
   },
   {
-    value: "65.8%",
-    description:
-      "Of freshmen who searched for a tutor, were unable to find one.",
+    value: "7 out of 15",
+    description: "Freshmen fail to find or secure a tutor.",
   },
   {
-    value: "84.2%",
-    description:
-      "Freshmen have searched for or considered additional tutoring.",
+    value: "94,7%",
+    description: "Freshmen have tried AI but still struggle.",
   },
 ] as const;
 
@@ -140,9 +137,6 @@ export function LandingView() {
               </div>
             </div>
           </div>
-          <p className="relative z-[2] mt-2.5 text-xs font-medium text-[#6C777C] sm:px-1">
-            Source: KOLEARA Student Needs Survey (284 respondents, 2026).
-          </p>
         </div>
       </section>
     </>
