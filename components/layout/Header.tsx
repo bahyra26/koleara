@@ -26,22 +26,11 @@ const PRE_HYDRATION_HEADER_SCRIPT = `
     var header = document.querySelector("[data-ssr-header]");
     if (!header) return;
     header.setAttribute("data-auth", "authenticated");
-    var guestNav = header.querySelector("[data-ssr-guest-nav]");
-    var authedNav = header.querySelector("[data-ssr-authed-nav]");
-    var guestAuth = header.querySelector("[data-ssr-guest-auth]");
-    var authedAuth = header.querySelector("[data-ssr-authed-auth]");
-    if (guestNav) guestNav.style.display = "none";
-    if (authedNav) authedNav.style.display = "";
-    if (guestAuth) guestAuth.style.display = "none";
-    if (authedAuth) authedAuth.style.display = "";
-    var tutorLink = header.querySelector("[data-ssr-tutor-link]");
-    if (tutorLink && u.role === "tutor") {
-      tutorLink.setAttribute("href", "/dashboard-tutor");
-      tutorLink.textContent = "Tutor Dashboard";
+    if (typeof u.role === "string") {
+      header.setAttribute("data-ssr-role", u.role);
     }
-    var adminLink = header.querySelector("[data-ssr-admin-link]");
-    if (adminLink && (u.isAdmin || u.role === "admin")) {
-      adminLink.style.display = "";
+    if (u.isAdmin || u.role === "admin") {
+      header.setAttribute("data-ssr-admin", "true");
     }
     var words = u.name.trim().split(/\\s+/).filter(Boolean);
     var shortName = words[0] ? words[0].slice(0, 18) : "";
@@ -101,70 +90,104 @@ function HeaderBar({
           <>
             <nav
               aria-label="Main navigation"
-              data-ssr-guest-nav=""
-              suppressHydrationWarning
-              className="site-navigation hidden shrink-0 items-center gap-6 md:flex"
+              data-ssr-guest-only=""
+              className="site-navigation hidden shrink-0 items-center gap-5 md:flex"
             >
-              {PUBLIC_NAV_ITEMS.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className="relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] font-normal text-[#A3ADB1] transition-colors hover:text-[#285B7B]"
-                >
-                  {item.label}
-                </Link>
-              ))}
+              {PUBLIC_NAV_ITEMS.map((item) => {
+                const active =
+                  item.href === "/"
+                    ? activePathname === "/"
+                    : Boolean(activePathname?.startsWith(item.href));
+                return (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={`relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
+                      active
+                        ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
+                        : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
             </nav>
             <nav
               aria-label="Main navigation"
-              data-ssr-authed-nav=""
-              suppressHydrationWarning
-              style={{ display: "none" }}
+              data-ssr-authed-only=""
               className="site-navigation hidden shrink-0 items-center gap-5 md:flex"
             >
               <Link
                 href="/cari"
-                className="relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] font-normal text-[#A3ADB1]"
+                aria-current={activePathname?.startsWith("/cari") ? "page" : undefined}
+                className={`relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
+                  activePathname?.startsWith("/cari")
+                    ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
+                    : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
+                }`}
               >
                 Find Tutor
               </Link>
               <Link
                 href="/sesi"
-                className="relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] font-normal text-[#A3ADB1]"
+                aria-current={activePathname?.startsWith("/sesi") ? "page" : undefined}
+                className={`relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
+                  activePathname?.startsWith("/sesi")
+                    ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
+                    : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
+                }`}
               >
                 My Sessions
               </Link>
               <Link
                 href="/jadi-tutor"
-                data-ssr-tutor-link=""
-                suppressHydrationWarning
-                className="relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] font-normal text-[#A3ADB1]"
+                data-ssr-learner-tutor-cta=""
+                aria-current={activePathname?.startsWith("/jadi-tutor") ? "page" : undefined}
+                className={`relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
+                  activePathname?.startsWith("/jadi-tutor")
+                    ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
+                    : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
+                }`}
               >
                 Become Tutor
               </Link>
               <Link
+                href="/dashboard-tutor"
+                data-ssr-tutor-dashboard-cta=""
+                aria-current={activePathname?.startsWith("/dashboard-tutor") ? "page" : undefined}
+                className={`relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
+                  activePathname?.startsWith("/dashboard-tutor")
+                    ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
+                    : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
+                }`}
+              >
+                Tutor Dashboard
+              </Link>
+              <Link
                 href="/admin"
-                data-ssr-admin-link=""
+                data-ssr-admin-only=""
                 data-admin-pill=""
-                suppressHydrationWarning
-                style={{ display: "none" }}
-                className="inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-[#3979A5] bg-[#EAF2F7] px-4 py-1 text-[15px] font-semibold text-[#215273]"
+                aria-current={activePathname?.startsWith("/admin") ? "page" : undefined}
+                className={`inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-4 py-1 text-[15px] font-semibold transition-colors ${
+                  activePathname?.startsWith("/admin")
+                    ? "border-[#215273] bg-[#215273] text-white"
+                    : "border-[#3979A5] bg-[#EAF2F7] text-[#215273] hover:bg-[#DCEAF3]"
+                }`}
               >
                 Admin
               </Link>
             </nav>
 
             <div
-              data-ssr-guest-auth=""
-              suppressHydrationWarning
+              data-ssr-guest-only=""
               className="site-auth hidden shrink-0 items-center gap-3 md:flex"
             >
               <GuestAuthLinks />
             </div>
             <div
-              data-ssr-authed-auth=""
-              suppressHydrationWarning
-              style={{ display: "none" }}
+              data-ssr-authed-only=""
               className="site-auth hidden min-w-0 shrink-0 items-center gap-3 md:flex"
             >
               <Link
@@ -301,6 +324,7 @@ export function Header() {
     <HeaderBar
       activePathname={pathname}
       authMode={user ? "authenticated" : "guest"}
+      ssrHydrationBridge={!user}
       navItems={navItems}
       rightSlot={
         user ? (

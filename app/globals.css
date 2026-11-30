@@ -91,6 +91,27 @@ textarea:disabled,
   }
 }
 
+/* Pre-hydration zero-flash auth visibility bridge (CSS-only, zero style mutation) */
+[data-ssr-header][data-auth="guest"] [data-ssr-authed-only] {
+  display: none !important;
+}
+
+[data-ssr-header][data-auth="authenticated"] [data-ssr-guest-only] {
+  display: none !important;
+}
+
+[data-ssr-header]:not([data-ssr-admin="true"]) [data-ssr-admin-only] {
+  display: none !important;
+}
+
+[data-ssr-header][data-ssr-role="tutor"] [data-ssr-learner-tutor-cta] {
+  display: none !important;
+}
+
+[data-ssr-header]:not([data-ssr-role="tutor"]) [data-ssr-tutor-dashboard-cta] {
+  display: none !important;
+}
+
 /* Unified large desktop header scale across guest and authenticated states (0px layout shift) */
 @media (min-width: 1024px) {
   body {
