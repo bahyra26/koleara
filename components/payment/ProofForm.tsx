@@ -102,7 +102,7 @@ export function ProofForm({ onSubmitProof }: ProofFormProps) {
             accept="image/jpeg,image/png,image/webp,application/pdf"
             onChange={handleFileChange}
             required
-            className="block min-h-11 w-full rounded-xl border border-[#7A8E9B] bg-white px-3 py-2 text-xs text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
+            className="block min-h-11 min-w-0 max-w-full w-full rounded-xl border border-[#7A8E9B] bg-white px-3 py-2 text-xs text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
           />
         </div>
 
@@ -114,7 +114,7 @@ export function ProofForm({ onSubmitProof }: ProofFormProps) {
               alt="Selected transfer receipt preview"
               width={480}
               height={320}
-              className="mx-auto max-h-56 w-auto rounded-lg object-contain"
+              className="mx-auto max-h-56 w-full rounded-lg object-contain"
             />
           </div>
         ) : null}

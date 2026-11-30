@@ -258,7 +258,7 @@ function CheckoutContent({ bookingId }: { bookingId: string }) {
             </div>
             <p className="text-sm text-[#4A5960]">
               Transfer receipt{" "}
-              <code className="rounded bg-[#F5F9FC] px-1.5 py-0.5 font-mono text-xs text-[#263238]">
+              <code className="break-all rounded bg-[#F5F9FC] px-1.5 py-0.5 font-mono text-xs text-[#263238]">
                 {payment.proofName ?? "qris-receipt"}
               </code>
               {payment.submittedAt

@@ -101,7 +101,7 @@ export function OfferCard({
         <Badge variant={badge.variant}>{badge.label}</Badge>
       </div>
 
-      <dl className="mt-3 grid gap-2.5 text-xs sm:grid-cols-2">
+      <dl className="mt-3 grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
         <div>
           <dt className="text-[#4A5960]">Schedule (WIB)</dt>
           <dd className="font-medium text-[#263238]">
@@ -125,12 +125,12 @@ export function OfferCard({
         </div>
         <div>
           <dt className="text-[#4A5960]">Booking ID</dt>
-          <dd className="font-mono text-[#4A5960]">{booking.id}</dd>
+          <dd className="break-all font-mono text-[#4A5960]">{booking.id}</dd>
         </div>
       </dl>
 
       {booking.brief ? (
-        <p className="mt-3 rounded-xl bg-[#F5F9FC] px-3 py-2 text-xs text-[#263238]">
+        <p className="mt-3 break-words rounded-xl bg-[#F5F9FC] px-3 py-2 text-xs text-[#263238]">
           Notes: {booking.brief}
         </p>
       ) : null}

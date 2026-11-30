@@ -341,7 +341,7 @@ function SessionTrackerContent() {
   };
 
   return (
-    <section className="space-y-6 pb-12 pt-2">
+    <section className="min-w-0 max-w-full space-y-5 pb-12 pt-1 sm:space-y-6 sm:pt-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/sesi"
@@ -390,20 +390,22 @@ function SessionTrackerContent() {
                 {booking.sessionCount} sessions
               </Badge>
             ) : null}
-            <span className="font-mono text-xs text-[#4A5960]">
+            <span className="break-all font-mono text-xs text-[#4A5960]">
               {booking.id}
             </span>
           </div>
         </div>
 
         {stepIndex >= 0 ? (
-          <ol className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          <ol className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-5">
             {TIMELINE_STEPS.map((step, idx) => {
               const reached = idx <= stepIndex;
               return (
                 <li
                   key={step.key}
                   className={`rounded-xl border px-3 py-2.5 text-xs font-semibold ${
+                    idx === 4 ? "min-[400px]:col-span-2 sm:col-span-1" : ""
+                  } ${
                     reached
                       ? "border-[#285B7B] bg-[#EAF2F7] text-[#285B7B]"
                       : "border-[#CBD6DE] bg-[#F8FAFC] text-[#5C6B73]"
@@ -431,8 +433,8 @@ function SessionTrackerContent() {
         )}
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           {booking.status === "accepted" && isLearner ? (
             <Card className="space-y-4 border-[#D97706] bg-[#FFFBEB]">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -527,7 +529,7 @@ function SessionTrackerContent() {
                       )}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#166534] px-5 text-sm font-semibold text-white hover:bg-[#14532D]"
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-2 break-words rounded-xl bg-[#166534] px-5 text-center text-sm font-semibold text-white hover:bg-[#14532D] sm:w-auto"
                     >
                       Contact Tutor on WhatsApp ({tutorWhatsapp})
                     </a>
@@ -541,7 +543,7 @@ function SessionTrackerContent() {
                       )}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#166534] px-5 text-sm font-semibold text-white hover:bg-[#14532D]"
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-2 break-words rounded-xl bg-[#166534] px-5 text-center text-sm font-semibold text-white hover:bg-[#14532D] sm:w-auto"
                     >
                       Contact Student on WhatsApp ({learnerWhatsapp})
                     </a>
@@ -749,7 +751,7 @@ function SessionTrackerContent() {
           ) : null}
         </div>
 
-        <aside className="space-y-6">
+        <aside className="min-w-0 space-y-6">
           <Card className="space-y-4">
             <h2 className="text-base font-semibold text-[#263238]">
               Pre-Session Brief

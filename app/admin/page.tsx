@@ -163,7 +163,7 @@ export default function AdminConsolePage() {
 
   if (!user || !sessionToken || !isAdmin) {
     return (
-      <div className="mx-auto max-w-lg py-10">
+      <div className="mx-auto max-w-lg py-6 sm:py-10">
         <Card className="space-y-5">
           <div className="space-y-1">
             <Badge variant="outline">KOLEARA Operations Access</Badge>
@@ -196,14 +196,19 @@ export default function AdminConsolePage() {
               </Notice>
             ) : null}
 
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={adminLoggingIn}>
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+              <Button
+                type="submit"
+                disabled={adminLoggingIn}
+                className="w-full sm:w-auto"
+              >
                 {adminLoggingIn ? "Signing In..." : "Sign In as Admin"}
               </Button>
               {sessionToken ? (
                 <Button
                   type="button"
                   variant="outline"
+                  className="w-full sm:w-auto"
                   onClick={() => {
                     void logout();
                   }}
@@ -211,7 +216,13 @@ export default function AdminConsolePage() {
                   Reset Session
                 </Button>
               ) : null}
-              <Link href="/cari" className={buttonClasses({ variant: "outline" })}>
+              <Link
+                href="/cari"
+                className={buttonClasses({
+                  variant: "outline",
+                  className: "w-full sm:w-auto",
+                })}
+              >
                 Back to Find Tutor
               </Link>
             </div>
@@ -442,11 +453,11 @@ export default function AdminConsolePage() {
     });
 
   return (
-    <section className="space-y-6 pb-12 pt-2">
-      <div className="rounded-2xl border border-[#1E4761] bg-[#215273] p-6 text-white sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold sm:text-3xl">
+    <section className="min-w-0 max-w-full space-y-5 pb-12 pt-1 sm:space-y-6 sm:pt-2">
+      <div className="rounded-2xl border border-[#1E4761] bg-[#215273] p-4 text-white sm:p-6 lg:p-8">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold sm:text-2xl lg:text-3xl">
               Admin Operations Console
             </h1>
             <p className="mt-1 text-sm text-[#DCEAF3]">
@@ -465,40 +476,40 @@ export default function AdminConsolePage() {
                   : "/cari"
               );
             }}
-            className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-xl border border-white/30 bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+            className="inline-flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/30 bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20 sm:w-auto"
           >
             Switch to User View
           </button>
         </div>
 
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <div className="rounded-xl bg-[#183D56] p-4">
+        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-6 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
+          <div className="min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Pending QRIS Receipts</p>
             <p className="mt-1 text-2xl font-bold tabular-nums">
               {pendingPayments?.length ?? 0}
             </p>
           </div>
-          <div className="rounded-xl bg-[#183D56] p-4">
+          <div className="min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Tutor Applications</p>
             <p className="mt-1 text-2xl font-bold tabular-nums">
               {pendingApps?.length ?? 0}
             </p>
           </div>
-          <div className="rounded-xl bg-[#183D56] p-4">
+          <div className="min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Registered Users</p>
             <p className="mt-1 text-2xl font-bold tabular-nums">
               {allUsers?.length ?? pilotMetrics?.totalUsers ?? 0}
             </p>
           </div>
-          <div className="rounded-xl bg-[#183D56] p-4">
+          <div className="min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Tutors Ready for Payout</p>
             <p className="mt-1 text-2xl font-bold tabular-nums">
               {readyPayouts?.length ?? 0}
             </p>
           </div>
-          <div className="rounded-xl bg-[#183D56] p-4">
+          <div className="col-span-2 min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:col-span-1 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Verified Escrow Volume</p>
-            <p className="mt-1 text-xl font-bold text-[#A7F3D0] tabular-nums">
+            <p className="mt-1 break-words text-lg font-bold text-[#A7F3D0] tabular-nums sm:text-xl">
               {formatIdr(pilotMetrics?.totalRevenueIdr ?? 0)}
             </p>
           </div>
@@ -512,7 +523,7 @@ export default function AdminConsolePage() {
       ) : null}
 
       <div
-        className="flex flex-wrap gap-2"
+        className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
         role="tablist"
         aria-label="Admin console tabs"
       >
@@ -520,45 +531,81 @@ export default function AdminConsolePage() {
           [
             {
               id: "payments",
-              label: `QRIS Verification (${pendingPayments?.length ?? 0})`,
+              label: "QRIS Verification",
+              shortLabel: "QRIS Receipts",
+              count: pendingPayments?.length ?? 0,
             },
             {
               id: "tutors",
-              label: `Tutor Verification (${pendingApps?.length ?? 0})`,
+              label: "Tutor Verification",
+              shortLabel: "Tutor Apps",
+              count: pendingApps?.length ?? 0,
             },
             {
               id: "disputes",
-              label: `Escrow Disputes (${disputedBookings?.length ?? 0})`,
+              label: "Escrow Disputes",
+              shortLabel: "Disputes",
+              count: disputedBookings?.length ?? 0,
             },
             {
               id: "users",
-              label: `Registered Users (${allUsers?.length ?? 0})`,
+              label: "Registered Users",
+              shortLabel: "Users",
+              count: allUsers?.length ?? 0,
             },
-            { id: "qris", label: "Static QRIS Settings" },
+            {
+              id: "qris",
+              label: "Static QRIS Settings",
+              shortLabel: "QRIS Config",
+            },
             {
               id: "payouts",
-              label: `Payouts & Pilot Metrics (${readyPayouts?.length ?? 0})`,
+              label: "Payouts & Pilot Metrics",
+              shortLabel: "Payouts",
+              count: readyPayouts?.length ?? 0,
             },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold transition-colors tabular-nums ${
-              activeTab === tab.id
-                ? "border-[#285B7B] bg-[#285B7B] text-white"
-                : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+          ] as ReadonlyArray<{
+            id: AdminTab;
+            label: string;
+            shortLabel: string;
+            count?: number;
+          }>
+        ).map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-xl border px-3 text-left text-xs font-semibold transition-colors sm:justify-center sm:px-4 sm:text-sm ${
+                active
+                  ? "border-[#285B7B] bg-[#285B7B] text-white"
+                  : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
+              }`}
+            >
+              <span className="min-w-0 truncate sm:hidden">
+                {tab.shortLabel}
+              </span>
+              <span className="hidden sm:inline">{tab.label}</span>
+              {tab.count !== undefined ? (
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-[#EAF2F7] text-[#285B7B]"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
       </div>
 
-      <div role="tabpanel">
+      <div role="tabpanel" className="min-w-0">
       {activeTab === "payments" ? (
         !pendingPayments || pendingPayments.length === 0 ? (
           <Card className="py-12 text-center">
@@ -571,18 +618,18 @@ export default function AdminConsolePage() {
             </p>
           </Card>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {pendingPayments.map((pay) => (
               <Card key={pay.id} className="space-y-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-lg font-bold text-[#263238] tabular-nums">
                         {formatIdr(pay.amount)}
                       </h2>
                       <Badge variant="outline">Pending Review</Badge>
                     </div>
-                    <p className="mt-1 font-mono text-xs text-[#4A5960]">
+                    <p className="mt-1 break-all font-mono text-xs text-[#4A5960]">
                       Booking: {pay.bookingId}
                     </p>
                     {pay.submittedAt ? (
@@ -591,7 +638,7 @@ export default function AdminConsolePage() {
                       </p>
                     ) : null}
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-3">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:justify-end">
                     <Link
                       href={`/sesi/${pay.bookingId}`}
                       className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
@@ -607,20 +654,22 @@ export default function AdminConsolePage() {
                   </div>
                 </div>
 
-                <dl className="grid gap-3 rounded-xl border border-[#DCE6EC] bg-[#F5F9FC] p-3.5 text-xs sm:grid-cols-2">
-                  <div>
+                <dl className="grid grid-cols-1 gap-3 rounded-xl border border-[#DCE6EC] bg-[#F5F9FC] p-3.5 text-xs sm:grid-cols-2">
+                  <div className="min-w-0">
                     <dt className="font-semibold text-[#4A5960]">
                       Ordered By (Student)
                     </dt>
-                    <dd className="mt-0.5 font-semibold text-[#263238]">
+                    <dd className="mt-0.5 break-words font-semibold text-[#263238]">
                       {pay.learnerName ?? pay.learnerId ?? "Unknown student"}
                       {pay.learnerNrp ? ` (NRP ${pay.learnerNrp})` : ""}
                     </dd>
                     {pay.learnerEmail ? (
-                      <dd className="text-[#4A5960]">{pay.learnerEmail}</dd>
+                      <dd className="break-all text-[#4A5960]">
+                        {pay.learnerEmail}
+                      </dd>
                     ) : null}
                     {pay.learnerDepartment || pay.learnerWhatsapp ? (
-                      <dd className="text-[#4A5960]">
+                      <dd className="break-words text-[#4A5960]">
                         {[
                           pay.learnerDepartment,
                           pay.learnerWhatsapp
@@ -632,16 +681,18 @@ export default function AdminConsolePage() {
                       </dd>
                     ) : null}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <dt className="font-semibold text-[#4A5960]">
                       Tutor &amp; Session
                     </dt>
-                    <dd className="mt-0.5 font-semibold text-[#263238]">
+                    <dd className="mt-0.5 break-words font-semibold text-[#263238]">
                       {pay.tutorName ?? pay.tutorId ?? "Unknown tutor"}
                       {pay.courseName ? ` · ${pay.courseName}` : ""}
                     </dd>
                     {pay.topic ? (
-                      <dd className="text-[#4A5960]">Topic: {pay.topic}</dd>
+                      <dd className="break-words text-[#4A5960]">
+                        Topic: {pay.topic}
+                      </dd>
                     ) : null}
                     {pay.startAt ? (
                       <dd className="text-[#4A5960] tabular-nums">
@@ -662,15 +713,15 @@ export default function AdminConsolePage() {
                       height={320}
                       className="max-h-64 w-full rounded-lg object-contain"
                     />
-                    <div className="mt-2 flex items-center justify-between px-1 text-xs">
-                      <span className="truncate text-[#4A5960]">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+                      <span className="min-w-0 truncate text-[#4A5960]">
                         {pay.proofName ?? "qris-receipt"}
                       </span>
                       <a
                         href={pay.proofUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex min-h-11 items-center font-semibold text-[#285B7B] underline underline-offset-4"
+                        className="inline-flex min-h-11 shrink-0 items-center font-semibold text-[#285B7B] underline underline-offset-4"
                       >
                         View Full Image
                       </a>
@@ -695,11 +746,11 @@ export default function AdminConsolePage() {
                   }
                 />
 
-                <div className="flex flex-wrap gap-2.5">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                   <Button
                     onClick={() => handleVerifyPayment(pay.bookingId, "approve")}
                     disabled={busyKey !== null}
-                    className="bg-[#166534] border-[#166534] hover:bg-[#14532D]"
+                    className="w-full border-[#166534] bg-[#166534] hover:bg-[#14532D] sm:w-auto"
                   >
                     {busyKey === `pay-approve-${pay.bookingId}`
                       ? "Approving..."
@@ -709,6 +760,7 @@ export default function AdminConsolePage() {
                     variant="outline"
                     onClick={() => handleVerifyPayment(pay.bookingId, "reject")}
                     disabled={busyKey !== null}
+                    className="w-full sm:w-auto"
                   >
                     {busyKey === `pay-reject-${pay.bookingId}`
                       ? "Rejecting..."
@@ -737,14 +789,14 @@ export default function AdminConsolePage() {
             {pendingApps.map((app) => (
               <Card key={app.id} className="space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-semibold text-[#263238]">
+                      <h2 className="break-words text-lg font-semibold text-[#263238]">
                         {app.name}
                       </h2>
                       <Badge variant="outline">Pending Verification</Badge>
                     </div>
-                    <p className="mt-1 text-sm text-[#4A5960] tabular-nums">
+                    <p className="mt-1 break-words text-sm text-[#4A5960] tabular-nums">
                       {app.department ?? "ITS"} · Cohort {app.cohort ?? "-"} ·
                       Rate <strong>{formatIdr(app.hourlyRate)}/session</strong>
                     </p>
@@ -754,20 +806,20 @@ export default function AdminConsolePage() {
                   </p>
                 </div>
 
-                <p className="rounded-xl bg-[#F8FAFC] p-3.5 text-sm text-[#263238]">
+                <p className="break-words rounded-xl bg-[#F8FAFC] p-3.5 text-sm text-[#263238]">
                   {app.bio}
                 </p>
 
-                <div className="grid gap-3 text-xs text-[#4A5960] sm:grid-cols-3">
-                  <div>
+                <div className="grid grid-cols-1 gap-3 text-xs text-[#4A5960] sm:grid-cols-3">
+                  <div className="min-w-0">
                     <p className="font-semibold text-[#263238]">Courses</p>
-                    <p>{app.courseIds.join(", ")}</p>
+                    <p className="break-words">{app.courseIds.join(", ")}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-semibold text-[#263238]">Topics</p>
-                    <p>{app.topics.join(", ")}</p>
+                    <p className="break-words">{app.topics.join(", ")}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-semibold text-[#263238]">
                       Mode &amp; Languages
                     </p>
@@ -779,7 +831,7 @@ export default function AdminConsolePage() {
                 </div>
 
                 {app.payoutBankOrWallet ? (
-                  <p className="text-xs text-[#4A5960]">
+                  <p className="break-words text-xs text-[#4A5960]">
                     Payout Account:{" "}
                     <strong>
                       {app.payoutBankOrWallet} · {app.payoutAccountNumber} (
@@ -789,15 +841,15 @@ export default function AdminConsolePage() {
                 ) : null}
 
                 {app.proofUrl ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#8EB4CE] bg-[#EAF2F7] px-4 py-2.5 text-xs">
-                    <span className="font-medium text-[#285B7B]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#8EB4CE] bg-[#EAF2F7] px-3.5 py-2.5 text-xs sm:px-4">
+                    <span className="min-w-0 break-all font-medium text-[#285B7B]">
                       Credential File: {app.proofFileName ?? "credential-proof"}
                     </span>
                     <a
                       href={app.proofUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-11 items-center font-semibold text-[#285B7B] underline underline-offset-4"
+                      className="inline-flex min-h-11 shrink-0 items-center font-semibold text-[#285B7B] underline underline-offset-4"
                     >
                       Inspect Transcript / TA Proof
                     </a>
@@ -808,7 +860,7 @@ export default function AdminConsolePage() {
                   </Notice>
                 )}
 
-                <div className="grid gap-3 border-t border-[#E3EAEE] pt-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 border-t border-[#E3EAEE] pt-4 sm:grid-cols-2">
                   <Select
                     id={`app-badge-${app.id}`}
                     label="Verification Badge (On approval)"
@@ -840,11 +892,12 @@ export default function AdminConsolePage() {
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap gap-2.5">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                     <Button
                       onClick={() => handleApproveTutor(app.id)}
                       disabled={busyKey !== null}
+                      className="w-full sm:w-auto"
                     >
                       {busyKey === `approve-tutor-${app.id}`
                         ? "Approving..."
@@ -854,6 +907,7 @@ export default function AdminConsolePage() {
                       variant="outline"
                       onClick={() => handleRejectTutor(app.id)}
                       disabled={busyKey !== null}
+                      className="w-full sm:w-auto"
                     >
                       {busyKey === `reject-tutor-${app.id}`
                         ? "Declining..."
@@ -887,31 +941,32 @@ export default function AdminConsolePage() {
             {disputedBookings.map(({ booking, learnerName, learnerEmail, tutorName }) => (
               <Card key={booking.id} className="space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-semibold text-[#263238]">
+                      <h2 className="break-words text-lg font-semibold text-[#263238]">
                         {booking.topic} ({formatIdr(booking.price)})
                       </h2>
                       <Badge variant="solid">Escrow Frozen</Badge>
                     </div>
-                    <p className="mt-1 text-sm text-[#4A5960]">
-                      Student: <strong>{learnerName}</strong> ({learnerEmail}) · Tutor:{" "}
+                    <p className="mt-1 break-words text-sm text-[#4A5960]">
+                      Student: <strong>{learnerName}</strong> (
+                      <span className="break-all">{learnerEmail}</span>) · Tutor:{" "}
                       <strong>{tutorName}</strong>
                     </p>
                     <p className="mt-0.5 text-xs text-[#4A5960] tabular-nums">
                       Scheduled: {formatWibDateTime(booking.startAt)} · ID:{" "}
-                      <span className="font-mono">{booking.id}</span>
+                      <span className="break-all font-mono">{booking.id}</span>
                     </p>
                   </div>
                   <Link
                     href={`/sesi/${booking.id}`}
-                    className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
+                    className="inline-flex min-h-11 shrink-0 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
                   >
                     Inspect Session Room
                   </Link>
                 </div>
 
-                <div className="rounded-xl border border-[#D48A8A] bg-[#FDF3F3] p-3.5 text-sm text-[#7A2727]">
+                <div className="break-words rounded-xl border border-[#D48A8A] bg-[#FDF3F3] p-3.5 text-sm text-[#7A2727]">
                   {booking.declineReason ?? "Issue reported without additional notes."}
                 </div>
 
@@ -928,11 +983,11 @@ export default function AdminConsolePage() {
                   }
                 />
 
-                <div className="flex flex-wrap gap-2.5">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                   <Button
                     onClick={() => handleResolveDispute(booking.id, "refund_learner")}
                     disabled={busyKey !== null}
-                    className="border-[#991B1B] bg-[#991B1B] hover:bg-[#7F1D1D]"
+                    className="w-full border-[#991B1B] bg-[#991B1B] hover:bg-[#7F1D1D] sm:w-auto"
                   >
                     {busyKey === `dispute-refund_learner-${booking.id}`
                       ? "Refunding..."
@@ -942,6 +997,7 @@ export default function AdminConsolePage() {
                     variant="outline"
                     onClick={() => handleResolveDispute(booking.id, "release_tutor")}
                     disabled={busyKey !== null}
+                    className="w-full sm:w-auto"
                   >
                     {busyKey === `dispute-release_tutor-${booking.id}`
                       ? "Releasing..."
@@ -968,7 +1024,7 @@ export default function AdminConsolePage() {
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-[1fr_220px]">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
             <Input
               id="admin-user-search"
               label="Search Users"
@@ -1006,7 +1062,7 @@ export default function AdminConsolePage() {
                 : "No registered users match your current search or role filter."}
             </p>
           ) : (
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {filteredUsers.map((u) => {
                 const initials = getInitials(u.name);
                 const waHref = u.whatsapp
@@ -1020,10 +1076,10 @@ export default function AdminConsolePage() {
                 return (
                   <div
                     key={u.id}
-                    className="rounded-2xl border border-[#CBD6DE] bg-[#F8FAFC] p-4"
+                    className="flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-2xl border border-[#CBD6DE] bg-[#F8FAFC] p-3.5 sm:p-4"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2.5">
-                      <div className="flex min-w-0 items-center gap-3">
+                    <div>
+                      <div className="flex min-w-0 items-start gap-3">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#CBD6DE] bg-[#285B7B] text-xs font-semibold text-white">
                           {u.avatarUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -1038,8 +1094,8 @@ export default function AdminConsolePage() {
                             <span>{initials}</span>
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-[#263238]">
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words font-semibold leading-snug text-[#263238]">
                             {u.name}
                             {u.id === user.id ? (
                               <span className="ml-1.5 text-xs font-normal text-[#4A5960]">
@@ -1047,13 +1103,13 @@ export default function AdminConsolePage() {
                               </span>
                             ) : null}
                           </p>
-                          <p className="break-all text-xs text-[#4A5960]">
+                          <p className="mt-0.5 break-all text-xs text-[#4A5960]">
                             {u.email}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                         {isUserAdmin ? (
                           <Badge variant="solid">Admin</Badge>
                         ) : null}
@@ -1068,52 +1124,54 @@ export default function AdminConsolePage() {
                           <Badge variant="muted">Pending Onboarding</Badge>
                         )}
                       </div>
+
+                      <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-[#E3EAEE] pt-3 text-xs">
+                        <div className="min-w-0">
+                          <dt className="text-[#4A5960]">NRP</dt>
+                          <dd className="mt-0.5 break-all font-medium text-[#263238] tabular-nums">
+                            {u.nrp ?? "-"}
+                          </dd>
+                        </div>
+                        <div className="min-w-0">
+                          <dt className="text-[#4A5960]">Cohort / Lang</dt>
+                          <dd className="mt-0.5 font-medium text-[#263238] tabular-nums">
+                            {u.cohortYear ?? "-"} ·{" "}
+                            {(u.preferredLanguage ?? "id").toUpperCase()}
+                          </dd>
+                        </div>
+                        <div className="col-span-2 min-w-0 sm:col-span-1">
+                          <dt className="text-[#4A5960]">Department</dt>
+                          <dd className="mt-0.5 break-words font-medium text-[#263238]">
+                            {u.department || "Not set"}
+                          </dd>
+                        </div>
+                        <div className="col-span-2 min-w-0 sm:col-span-1">
+                          <dt className="text-[#4A5960]">Joined</dt>
+                          <dd className="mt-0.5 font-medium text-[#263238] tabular-nums">
+                            {u.createdAt ? formatWibDateTime(u.createdAt) : "-"}
+                          </dd>
+                        </div>
+                      </dl>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-[#E3EAEE] pt-3 text-xs text-[#4A5960] sm:grid-cols-2">
-                      <p>
-                        NRP:{" "}
-                        <span className="font-medium text-[#263238] tabular-nums">
-                          {u.nrp ?? "-"}
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E3EAEE] pt-2.5 text-xs">
+                      <span className="min-w-0 break-all font-mono text-[11px] text-[#5C6B73]">
+                        {u.id}
+                      </span>
+                      {waHref ? (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-[#8EB4CE] bg-white px-3 text-xs font-semibold text-[#285B7B] transition-colors hover:bg-[#EAF2F7] tabular-nums"
+                        >
+                          WA +{waDisplay}
+                        </a>
+                      ) : (
+                        <span className="text-[11px] font-medium text-[#5C6B73]">
+                          WA not set
                         </span>
-                      </p>
-                      <p>
-                        Department:{" "}
-                        <span className="font-medium text-[#263238]">
-                          {u.department ?? "Not set"}
-                          {u.cohortYear ? ` (${u.cohortYear})` : ""}
-                        </span>
-                      </p>
-                      <p>
-                        WhatsApp:{" "}
-                        {waHref ? (
-                          <a
-                            href={waHref}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex min-h-9 items-center py-1 font-semibold text-[#285B7B] underline underline-offset-2 tabular-nums"
-                          >
-                            +{waDisplay}
-                          </a>
-                        ) : (
-                          <span className="font-medium text-[#263238]">
-                            Not set
-                          </span>
-                        )}
-                      </p>
-                      <p>
-                        Joined:{" "}
-                        <span className="font-medium text-[#263238] tabular-nums">
-                          {u.createdAt ? formatWibDateTime(u.createdAt) : "-"}
-                        </span>
-                      </p>
-                      <p className="sm:col-span-2">
-                        Language / ID:{" "}
-                        <span className="font-medium text-[#263238] tabular-nums">
-                          {(u.preferredLanguage ?? "id").toUpperCase()} ·{" "}
-                          <span className="font-mono">{u.id}</span>
-                        </span>
-                      </p>
+                      )}
                     </div>
                   </div>
                 );
@@ -1124,7 +1182,7 @@ export default function AdminConsolePage() {
       ) : null}
 
       {activeTab === "qris" ? (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Card className="space-y-4">
             <div>
               <h2 className="text-lg font-semibold text-[#263238]">
@@ -1187,7 +1245,7 @@ export default function AdminConsolePage() {
                 required
               />
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <label
                   htmlFor="qris-photo-upload"
                   className="block text-sm font-medium text-[#263238]"
@@ -1200,7 +1258,7 @@ export default function AdminConsolePage() {
                   accept="image/png,image/jpeg,image/webp"
                   onChange={handleQrisFileChange}
                   disabled={busyKey === "upload-qris"}
-                  className="block min-h-11 w-full rounded-xl border border-[#7A8E9B] bg-[#F8FAFC] px-3 py-2 text-sm text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
+                  className="block min-h-11 min-w-0 max-w-full w-full rounded-xl border border-[#7A8E9B] bg-[#F8FAFC] px-3 py-2 text-sm text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
                 />
                 {busyKey === "upload-qris" ? (
                   <p className="text-xs text-[#285B7B]">
@@ -1209,7 +1267,11 @@ export default function AdminConsolePage() {
                 ) : null}
               </div>
 
-              <Button type="submit" disabled={busyKey !== null}>
+              <Button
+                type="submit"
+                disabled={busyKey !== null}
+                className="w-full sm:w-auto"
+              >
                 {busyKey === "save-qris"
                   ? "Saving..."
                   : "Save QRIS Configuration"}
@@ -1221,21 +1283,23 @@ export default function AdminConsolePage() {
             <p className="text-xs font-semibold text-[#4A5960]">
               Live Student Checkout Preview
             </p>
-            <div className="overflow-hidden rounded-2xl border border-[#CBD6DE] bg-white p-4">
+            <div className="max-w-full overflow-hidden rounded-2xl border border-[#CBD6DE] bg-white p-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={activeQrisSrc}
                 alt={`QRIS preview for ${merchantName || "KOLEARA"}`}
                 width={288}
                 height={288}
-                className="mx-auto max-h-80 w-auto rounded-lg object-contain"
+                className="mx-auto max-h-72 w-full max-w-[260px] rounded-lg object-contain sm:max-h-80 sm:max-w-[288px]"
               />
             </div>
             <p className="text-sm font-semibold text-[#263238]">
               {merchantName || "KOLEARA ITS"}
             </p>
             {accountInfo ? (
-              <p className="text-xs text-[#4A5960]">{accountInfo}</p>
+              <p className="break-words text-xs text-[#4A5960]">
+                {accountInfo}
+              </p>
             ) : null}
           </Card>
         </div>
@@ -1260,27 +1324,27 @@ export default function AdminConsolePage() {
                   return (
                     <div
                       key={item.tutorId}
-                      className="space-y-3 rounded-2xl border border-[#CBD6DE] bg-[#F8FAFC] p-4"
+                      className="min-w-0 space-y-3 rounded-2xl border border-[#CBD6DE] bg-[#F8FAFC] p-3.5 sm:p-4"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <p className="font-semibold text-[#263238]">
                             {item.tutorName}
                           </p>
-                          <p className="text-xs text-[#4A5960] tabular-nums">
+                          <p className="break-words text-xs text-[#4A5960] tabular-nums">
                             {item.bookingIds.length} completed session(s) ·{" "}
                             {item.payoutAccount
                               ? `${item.payoutAccount.bankOrWallet} ${item.payoutAccount.accountNumber} (${item.payoutAccount.accountName})`
                               : "Tutor has not saved a payout account yet"}
                           </p>
                         </div>
-                        <p className="text-lg font-bold text-[#166534] tabular-nums">
+                        <p className="shrink-0 text-lg font-bold text-[#166534] tabular-nums">
                           {formatIdr(item.totalAmount)}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-3">
-                        <div className="flex flex-col gap-1">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
                           <label
                             htmlFor={fileInputId}
                             className="text-xs font-medium text-[#263238]"
@@ -1294,11 +1358,11 @@ export default function AdminConsolePage() {
                             onChange={(e) =>
                               handlePayoutProofUpload(item.tutorId, e)
                             }
-                            className="min-h-11 rounded-xl border border-[#7A8E9B] bg-white px-2.5 py-1.5 text-xs text-[#263238] file:mr-2.5 file:rounded-lg file:border-0 file:bg-[#EAF2F7] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#285B7B]"
+                            className="min-h-11 min-w-0 max-w-full w-full rounded-xl border border-[#7A8E9B] bg-white px-2.5 py-1.5 text-xs text-[#263238] file:mr-2.5 file:rounded-lg file:border-0 file:bg-[#EAF2F7] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#285B7B]"
                           />
                         </div>
                         {uploadedProof ? (
-                          <span className="text-xs font-semibold text-[#166534]">
+                          <span className="break-all text-xs font-semibold text-[#166534]">
                             Attached: {uploadedProof.fileName}
                           </span>
                         ) : null}
@@ -1308,6 +1372,7 @@ export default function AdminConsolePage() {
                             handleCreatePayout(item.tutorId, item.bookingIds)
                           }
                           disabled={busyKey !== null}
+                          className="w-full sm:w-auto"
                         >
                           {busyKey === `payout-${item.tutorId}`
                             ? "Recording..."
@@ -1326,14 +1391,14 @@ export default function AdminConsolePage() {
               <h2 className="text-base font-semibold text-[#263238]">
                 Recent Payout Batches
               </h2>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {payoutHistory.slice(0, 10).map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3.5 text-xs"
+                    className="min-w-0 rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#263238] tabular-nums">
+                      <span className="min-w-0 break-all font-semibold text-[#263238] tabular-nums">
                         {p.tutorId}: {formatIdr(p.amount)}
                       </span>
                       <Badge variant="solid">Paid Out</Badge>
@@ -1449,9 +1514,9 @@ export default function AdminConsolePage() {
 
 function MetricBox({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3.5">
+    <div className="min-w-0 rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3 sm:p-3.5">
       <p className="text-xs font-medium text-[#4A5960]">{label}</p>
-      <p className="mt-1 text-lg font-bold text-[#263238] tabular-nums">
+      <p className="mt-1 break-words text-base font-bold text-[#263238] tabular-nums sm:text-lg">
         {value}
       </p>
     </div>

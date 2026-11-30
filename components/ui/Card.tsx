@@ -11,7 +11,7 @@ export function Card({
 }: CardProps) {
   return (
     <div
-      className={`rounded-2xl border border-[#CBD6DE] bg-white ${padded ? "p-5 sm:p-6" : ""} ${className}`}
+      className={`min-w-0 max-w-full rounded-2xl border border-[#CBD6DE] bg-white ${padded ? "p-4 sm:p-6" : ""} ${className}`}
       {...props}
     />
   );

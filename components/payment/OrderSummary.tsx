@@ -41,14 +41,14 @@ export function OrderSummary({ data }: OrderSummaryProps) {
         <Badge variant={badge.variant}>{badge.label}</Badge>
       </div>
 
-      <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div>
+      <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+        <div className="min-w-0">
           <dt className="text-xs text-[#4A5960]">Student</dt>
           <dd className="font-medium text-[#263238]">
             {learner.name}
             {learner.nrp ? ` (NRP ${learner.nrp})` : ""}
           </dd>
-          <dd className="text-xs text-[#4A5960]">{learner.email}</dd>
+          <dd className="break-all text-xs text-[#4A5960]">{learner.email}</dd>
         </div>
         <div>
           <dt className="text-xs text-[#4A5960]">Tutor</dt>
@@ -74,9 +74,11 @@ export function OrderSummary({ data }: OrderSummaryProps) {
             {formatWibDateTime(booking.startAt)}
           </dd>
         </div>
-        <div>
+        <div className="min-w-0">
           <dt className="text-xs text-[#4A5960]">Booking ID</dt>
-          <dd className="font-mono text-xs text-[#4A5960]">{booking.id}</dd>
+          <dd className="break-all font-mono text-xs text-[#4A5960]">
+            {booking.id}
+          </dd>
         </div>
         <div>
           <dt className="text-xs text-[#4A5960]">Meeting Mode</dt>

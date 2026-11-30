@@ -337,11 +337,11 @@ export default function TutorDashboardPage() {
   };
 
   return (
-    <section className="space-y-6 pb-12 pt-2">
-      <div className="rounded-2xl border border-[#1E4761] bg-[#215273] p-6 text-white sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold sm:text-3xl">
+    <section className="min-w-0 max-w-full space-y-5 pb-12 pt-1 sm:space-y-6 sm:pt-2">
+      <div className="rounded-2xl border border-[#1E4761] bg-[#215273] p-4 text-white sm:p-6 lg:p-8">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+          <div className="min-w-0">
+            <h1 className="break-words text-xl font-semibold sm:text-2xl lg:text-3xl">
               Tutor Dashboard: {user.name}
             </h1>
             <p className="mt-1 text-sm text-[#DCEAF3]">
@@ -351,34 +351,34 @@ export default function TutorDashboardPage() {
           </div>
           <Link
             href={`/tutor/${earnings.tutorId}`}
-            className="inline-flex min-h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-[#215273] transition-colors hover:bg-[#EAF2F7]"
+            className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl bg-white px-5 text-sm font-semibold text-[#215273] transition-colors hover:bg-[#EAF2F7] sm:w-auto"
           >
             View Public Profile
           </Link>
         </div>
 
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl bg-[#183D56] p-4">
+        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:mt-6 sm:grid-cols-4 sm:gap-3">
+          <div className="min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Pending Requests</p>
             <p className="mt-1 text-2xl font-bold tabular-nums">
               {incomingRequests.length}
             </p>
           </div>
-          <div className="rounded-xl bg-[#183D56] p-4">
+          <div className="min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Held in Escrow</p>
-            <p className="mt-1 text-xl font-bold tabular-nums">
+            <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl">
               {formatIdr(earnings.heldIdr)}
             </p>
           </div>
-          <div className="rounded-xl bg-[#183D56] p-4">
+          <div className="min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Ready for Payout</p>
-            <p className="mt-1 text-xl font-bold text-[#A7F3D0] tabular-nums">
+            <p className="mt-1 break-words text-lg font-bold text-[#A7F3D0] tabular-nums sm:text-xl">
               {formatIdr(earnings.readyForPayoutIdr)}
             </p>
           </div>
-          <div className="rounded-xl bg-[#183D56] p-4">
+          <div className="min-w-0 rounded-xl bg-[#183D56] p-3.5 sm:p-4">
             <p className="text-xs text-[#DCEAF3]">Total Paid Out</p>
-            <p className="mt-1 text-xl font-bold tabular-nums">
+            <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl">
               {formatIdr(earnings.paidOutIdr)}
             </p>
           </div>
@@ -392,7 +392,7 @@ export default function TutorDashboardPage() {
       ) : null}
 
       <div
-        className="flex flex-wrap gap-2"
+        className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
         role="tablist"
         aria-label="Tutor dashboard sections"
       >
@@ -416,7 +416,7 @@ export default function TutorDashboardPage() {
             role="tab"
             aria-selected={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold transition-colors tabular-nums ${
+            className={`inline-flex min-h-11 min-w-0 items-center justify-center rounded-xl border px-3 text-center text-xs font-semibold transition-colors tabular-nums sm:px-4 sm:text-sm ${
               activeTab === tab.id
                 ? "border-[#285B7B] bg-[#285B7B] text-white"
                 : "border-[#7A8E9B] bg-white text-[#263238] hover:bg-[#F5F9FC]"
@@ -478,7 +478,7 @@ export default function TutorDashboardPage() {
                     </p>
                   </div>
 
-                  <div className="grid gap-3 md:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <Input
                       id={`link-${booking.id}`}
                       label="Meeting Link or ITS Spot (Optional on accept)"
@@ -505,10 +505,11 @@ export default function TutorDashboardPage() {
                     />
                   </div>
 
-                  <div className="flex flex-wrap gap-3">
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                     <Button
                       onClick={() => handleAccept(booking.id)}
                       disabled={busyKey !== null}
+                      className="w-full sm:w-auto"
                     >
                       {busyKey === `accept-${booking.id}`
                         ? "Accepting..."
@@ -518,6 +519,7 @@ export default function TutorDashboardPage() {
                       variant="outline"
                       onClick={() => handleDecline(booking.id)}
                       disabled={busyKey !== null}
+                      className="w-full sm:w-auto"
                     >
                       {busyKey === `decline-${booking.id}`
                         ? "Declining..."
@@ -651,7 +653,7 @@ export default function TutorDashboardPage() {
       ) : null}
 
       {activeTab === "earnings" ? (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Card className="space-y-4">
             <div>
               <h2 className="text-lg font-semibold text-[#263238]">

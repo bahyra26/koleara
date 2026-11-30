@@ -255,9 +255,9 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
   };
 
   return (
-    <div className="grid gap-5 md:grid-cols-12">
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
       <div
-        className={`${
+        className={`min-w-0 ${
           activeConversationId ? "hidden md:block" : "block"
         } md:col-span-4`}
       >
@@ -268,7 +268,7 @@ export function ChatWorkspace({ activeConversationId }: ChatWorkspaceProps) {
         />
       </div>
       <div
-        className={`${
+        className={`min-w-0 ${
           activeConversationId ? "block" : "hidden md:block"
         } md:col-span-8`}
       >

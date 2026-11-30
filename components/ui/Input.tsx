@@ -13,7 +13,7 @@ type BaseFieldProps = {
 };
 
 function controlClasses(hasError: boolean, className: string): string {
-  return `min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#263238] placeholder:text-[#5C6B73] transition-colors duration-150 focus:border-[#285B7B] disabled:bg-[#F2F5F7] disabled:text-[#5C6B73] ${
+  return `min-h-11 min-w-0 max-w-full w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#263238] placeholder:text-[#5C6B73] transition-colors duration-150 focus:border-[#285B7B] disabled:bg-[#F2F5F7] disabled:text-[#5C6B73] ${
     hasError
       ? "border-[#991B1B] ring-1 ring-[#991B1B]"
       : "border-[#7A8E9B]"
@@ -36,7 +36,7 @@ function Field({
       : undefined;
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium text-[#263238]">
         {label}
       </label>

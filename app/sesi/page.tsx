@@ -175,8 +175,8 @@ export default function MySessionsPage() {
   }
 
   return (
-    <section className="space-y-6 pb-12 pt-2">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-[#CBD6DE] bg-[#EAF2F7] px-6 py-6 sm:px-8">
+    <section className="min-w-0 max-w-full space-y-5 pb-12 pt-1 sm:space-y-6 sm:pt-2">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-[#CBD6DE] bg-[#EAF2F7] p-4 sm:px-8 sm:py-6">
         <div className="space-y-1.5">
           <h1 className="text-2xl font-semibold text-[#263238] sm:text-3xl">
             My Learning Sessions
@@ -288,7 +288,7 @@ export default function MySessionsPage() {
           </div>
         </Card>
       ) : (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           {filteredSessions.map((booking) => {
             const course = courseMap.get(booking.courseId);
             const tutor = tutorMap.get(booking.tutorId);
@@ -343,7 +343,7 @@ export default function MySessionsPage() {
                         {formatIdr(booking.price)}
                       </strong>
                     </span>
-                    <span className="font-mono">{booking.id}</span>
+                    <span className="break-all font-mono">{booking.id}</span>
                   </div>
 
                   {booking.status === "accepted" &&

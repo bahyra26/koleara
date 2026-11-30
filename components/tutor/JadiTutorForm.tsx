@@ -268,7 +268,7 @@ export function JadiTutorForm() {
         >
           <p>
             Your tutor application{" "}
-            <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs text-[#263238]">
+            <code className="break-all rounded bg-white px-1.5 py-0.5 font-mono text-xs text-[#263238]">
               {submittedId}
             </code>{" "}
             is queued for admin verification. You will receive an email alert as
@@ -279,8 +279,8 @@ export function JadiTutorForm() {
 
       <Card>
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="sm:col-span-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="min-w-0 sm:col-span-2">
               <Input
                 id="tutor-app-name"
                 label="Full Name"
@@ -303,7 +303,7 @@ export function JadiTutorForm() {
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               id="tutor-app-dept"
               label="ITS Department"
@@ -324,8 +324,8 @@ export function JadiTutorForm() {
             </Select>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <fieldset className="space-y-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <fieldset className="min-w-0 space-y-2">
               <legend className="text-sm font-medium text-[#263238]">
                 Teaching Languages
               </legend>
@@ -365,7 +365,7 @@ export function JadiTutorForm() {
             />
           </div>
 
-          <fieldset className="space-y-2">
+          <fieldset className="min-w-0 space-y-2">
             <legend className="text-sm font-medium text-[#263238]">
               Courses You Can Teach
             </legend>
@@ -519,7 +519,7 @@ export function JadiTutorForm() {
               accept="image/jpeg,image/png,image/webp,application/pdf"
               onChange={handleProofChange}
               required
-              className="block min-h-11 w-full rounded-xl border border-[#7A8E9B] bg-white px-3 py-2 text-xs text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
+              className="block min-h-11 min-w-0 max-w-full w-full rounded-xl border border-[#7A8E9B] bg-white px-3 py-2 text-xs text-[#263238] file:mr-3 file:rounded-lg file:border-0 file:bg-[#285B7B] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E4761]"
             />
           </div>
 
@@ -527,7 +527,7 @@ export function JadiTutorForm() {
             <p className="text-sm font-semibold text-[#263238]">
               Payout Bank or E-Wallet Account
             </p>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Input
                 id="payout-bank"
                 label="Bank / E-Wallet"

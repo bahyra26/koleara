@@ -618,7 +618,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
             Student <span className="text-[#3979A5]">Reviews</span> (
             {reviews.length})
           </h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {reviews.map((rev) => (
               <article
                 key={rev.id}
