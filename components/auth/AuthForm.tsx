@@ -41,7 +41,8 @@ function AuthFormContent({
   initialEmail: string;
 }) {
   const router = useRouter();
-  const { user, requestEmailOtp, verifyEmailOtp, logout } = useAuth();
+  const { user, setViewMode, requestEmailOtp, verifyEmailOtp, logout } =
+    useAuth();
 
   const returnPath = sanitizeReturnPath(rawNext, "/cari");
 
@@ -123,10 +124,11 @@ function AuthFormContent({
     const isAdminUser =
       Boolean(signedUser.isAdmin) || signedUser.role === "admin";
     if (isAdminUser) {
-      router.push("/admin");
+      // Stay on page so the admin can choose between User View and Admin Console
       return;
     }
 
+    setViewMode("user");
     if (!signedUser.onboardedAt) {
       router.push(`/onboarding?next=${encodeURIComponent(returnPath)}`);
       return;
@@ -137,7 +139,98 @@ function AuthFormContent({
 
   if (user) {
     const isAdminUser = Boolean(user.isAdmin) || user.role === "admin";
-    const continueHref = isAdminUser ? "/admin" : returnPath;
+    const userDestination = !user.onboardedAt
+      ? `/onboarding?next=${encodeURIComponent(returnPath)}`
+      : returnPath;
+
+    if (isAdminUser) {
+      return (
+        <div className="mx-auto max-w-lg space-y-4 py-6">
+          <Card className="space-y-5">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-xl font-semibold text-[#263238] sm:text-2xl">
+                  Choose How to Continue
+                </h1>
+                <Badge variant="default">Admin Account</Badge>
+              </div>
+              <p className="text-sm text-[#4A5960]">
+                Signed in as{" "}
+                <strong className="font-semibold text-[#263238]">
+                  {user.name}
+                </strong>{" "}
+                ({user.email}). Pick which mode you want to open:
+              </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("user");
+                  router.push(userDestination);
+                }}
+                className="flex cursor-pointer flex-col items-start justify-between rounded-2xl border border-[#3979A5] bg-[#EAF2F7] p-4 text-left transition-colors hover:bg-[#DCEAF3]"
+              >
+                <div>
+                  <span className="inline-flex rounded-full bg-[#3979A5] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                    Student / Tutor
+                  </span>
+                  <h2 className="mt-2.5 text-base font-semibold text-[#263238]">
+                    Continue as User
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#4A5960]">
+                    Browse verified tutors, chat, book sessions, or manage your
+                    tutor schedule.
+                  </p>
+                </div>
+                <span className="mt-4 text-xs font-semibold text-[#285B7B]">
+                  Enter Marketplace &rarr;
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("admin");
+                  router.push("/admin");
+                }}
+                className="flex cursor-pointer flex-col items-start justify-between rounded-2xl border border-[#1E4761] bg-[#215273] p-4 text-left text-white transition-colors hover:bg-[#19415C]"
+              >
+                <div>
+                  <span className="inline-flex rounded-full bg-[#D99C9C] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                    Operations
+                  </span>
+                  <h2 className="mt-2.5 text-base font-semibold text-white">
+                    Continue as Admin
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#DCEAF3]">
+                    Verify QRIS receipts, review tutor applications, and
+                    disburse payouts.
+                  </p>
+                </div>
+                <span className="mt-4 text-xs font-semibold text-[#DCEAF3]">
+                  Open Admin Console &rarr;
+                </span>
+              </button>
+            </div>
+
+            <div className="border-t border-[#E3EAEE] pt-3">
+              <Button
+                variant="outline"
+                fullWidth
+                onClick={async () => {
+                  await logout();
+                }}
+              >
+                Sign Out
+              </Button>
+            </div>
+          </Card>
+        </div>
+      );
+    }
+
     return (
       <div className="mx-auto max-w-md space-y-4 py-6">
         <Card className="space-y-4">
@@ -150,17 +243,12 @@ function AuthFormContent({
             </div>
             <p className="text-sm text-[#4A5960]">
               {user.email} (
-              {user.role === "admin"
-                ? "Admin"
-                : user.role === "tutor"
-                  ? "ITS Tutor"
-                  : "ITS Student"}
-              )
+              {user.role === "tutor" ? "ITS Tutor" : "ITS Student"})
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
-            <Button onClick={() => router.push(continueHref)}>
-              {isAdminUser ? "Open Admin Console" : "Continue to App"}
+            <Button onClick={() => router.push(userDestination)}>
+              Continue to App
             </Button>
             <Button
               variant="outline"

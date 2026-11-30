@@ -29,7 +29,8 @@ const PRE_HYDRATION_HEADER_SCRIPT = `
     if (typeof u.role === "string") {
       header.setAttribute("data-ssr-role", u.role);
     }
-    if (u.isAdmin || u.role === "admin") {
+    var viewMode = window.localStorage.getItem("koleara_view_mode_v1");
+    if ((u.isAdmin || u.role === "admin") && viewMode !== "user") {
       header.setAttribute("data-ssr-admin", "true");
     }
     var words = u.name.trim().split(/\\s+/).filter(Boolean);
@@ -298,7 +299,7 @@ export function HeaderFallback() {
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, isAdmin, isTutor, logout } = useAuth();
+  const { user, isAdmin, isTutor, viewMode, setViewMode, logout } = useAuth();
   const { totalUnread } = useConversations();
   const [menuOpenPath, setMenuOpenPath] = useState<string | null>(null);
   const mobileMenuOpen = menuOpenPath === pathname;
@@ -310,7 +311,9 @@ export function Header() {
         isTutor
           ? { label: "Tutor Dashboard", href: "/dashboard-tutor" }
           : { label: "Become Tutor", href: "/jadi-tutor" },
-        ...(isAdmin ? [{ label: "Admin", href: "/admin" }] : []),
+        ...(isAdmin && viewMode === "admin"
+          ? [{ label: "Admin", href: "/admin" }]
+          : []),
       ]
     : [...PUBLIC_NAV_ITEMS];
 
@@ -453,6 +456,27 @@ export function Header() {
                   >
                     Edit ITS Profile
                   </Link>
+                  {isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (viewMode === "user") {
+                          setViewMode("admin");
+                          setMenuOpenPath(null);
+                          router.push("/admin");
+                        } else {
+                          setViewMode("user");
+                          setMenuOpenPath(null);
+                          router.push("/cari");
+                        }
+                      }}
+                      className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-[14px] border border-[#3979A5] bg-[#EAF2F7] px-5 text-[14px] font-semibold text-[#215273]"
+                    >
+                      {viewMode === "user"
+                        ? "Switch to Admin Console"
+                        : "Switch to User View"}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={handleLogout}

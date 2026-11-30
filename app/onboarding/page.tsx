@@ -19,7 +19,8 @@ function OnboardingForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const returnPath = sanitizeReturnPath(searchParams.get("next"), "/cari");
-  const { user, hydrated, updateOnboardingProfile } = useAuth();
+  const { user, isAdmin, setViewMode, hydrated, updateOnboardingProfile } =
+    useAuth();
 
   const [nameOverride, setName] = useState<string | null>(null);
   const [departmentOverride, setDepartment] = useState<string | null>(null);
@@ -100,6 +101,23 @@ function OnboardingForm() {
             Add your department, cohort year, and active WhatsApp number so
             verified tutors can coordinate sessions once payment is confirmed.
           </p>
+          {isAdmin ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#3979A5] bg-[#EAF2F7] px-3.5 py-2.5">
+              <p className="text-xs font-medium text-[#215273]">
+                Signed in with Admin access
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("admin");
+                  router.push("/admin");
+                }}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-lg bg-[#215273] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#19415C]"
+              >
+                Open Admin Console
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">

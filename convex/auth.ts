@@ -543,12 +543,17 @@ export const verifyEmailOtp = mutation({
       }
       if (
         (!userDoc.nrp && nrp) ||
-        (shouldBeAdmin && (!userDoc.isAdmin || userDoc.role !== "admin"))
+        (shouldBeAdmin && !userDoc.isAdmin)
       ) {
         await ctx.db.patch("users", userDoc._id, {
           ...(nrp && !userDoc.nrp ? { nrp } : {}),
           ...(cohortYear && !userDoc.cohortYear ? { cohortYear } : {}),
-          ...(shouldBeAdmin ? { isAdmin: true, role: "admin" as const } : {}),
+          ...(shouldBeAdmin
+            ? {
+                isAdmin: true,
+                ...(userDoc.role !== "tutor" ? { role: "admin" as const } : {}),
+              }
+            : {}),
         });
         userDoc = (await ctx.db.get("users", userDoc._id)) ?? userDoc;
       }

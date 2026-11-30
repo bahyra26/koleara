@@ -176,7 +176,7 @@ export const approveTutorApplication = mutation({
       };
     }
 
-    if (user && user.role === "learner") {
+    if (user && user.role !== "tutor") {
       await ctx.db.patch("users", user._id, { role: "tutor" });
     }
 

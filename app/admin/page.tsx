@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -17,11 +18,13 @@ import { formatIdr, formatWibDateTime } from "@/lib/formatters";
 type AdminTab = "tutors" | "payments" | "disputes" | "qris" | "payouts";
 
 export default function AdminConsolePage() {
+  const router = useRouter();
   const {
     user,
     sessionToken,
     hydrated,
     isAdmin,
+    setViewMode,
     uploadFile,
     loginAdminWithKey,
     logout,
@@ -379,14 +382,26 @@ export default function AdminConsolePage() {
   return (
     <section className="space-y-6 pb-12 pt-2">
       <div className="rounded-2xl border border-[#1E4761] bg-[#215273] p-6 text-white sm:p-8">
-        <div>
-          <h1 className="text-2xl font-semibold sm:text-3xl">
-            Admin Operations Console
-          </h1>
-          <p className="mt-1 text-sm text-[#DCEAF3]">
-            Verify QRIS escrow receipts, curate ITS tutor applications, update
-            merchant QRIS settings, and disburse tutor payouts.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold sm:text-3xl">
+              Admin Operations Console
+            </h1>
+            <p className="mt-1 text-sm text-[#DCEAF3]">
+              Verify QRIS escrow receipts, curate ITS tutor applications, update
+              merchant QRIS settings, and disburse tutor payouts.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode("user");
+              router.push("/cari");
+            }}
+            className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-xl border border-white/30 bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+          >
+            Switch to User View
+          </button>
         </div>
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">

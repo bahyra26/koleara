@@ -23,8 +23,11 @@ import type { LanguageCode, ServiceResult, User } from "@/lib/contracts";
 
 const SESSION_STORAGE_KEY = "koleara_session_token_v2";
 const SESSION_USER_STORAGE_KEY = "koleara_session_user_v2";
+const VIEW_MODE_STORAGE_KEY = "koleara_view_mode_v1";
 const CONVEX_URL =
   process.env.NEXT_PUBLIC_CONVEX_URL ?? "http://127.0.0.1:3210";
+
+export type AccountViewMode = "user" | "admin";
 
 let browserConvexClient: ConvexReactClient | null = null;
 let lastRawUserJson: string | null = null;
@@ -77,6 +80,27 @@ function readStoredUser(): User | null {
   }
 }
 
+function readStoredViewMode(): AccountViewMode {
+  if (typeof window === "undefined") return "admin";
+  try {
+    return window.localStorage.getItem(VIEW_MODE_STORAGE_KEY) === "user"
+      ? "user"
+      : "admin";
+  } catch {
+    return "admin";
+  }
+}
+
+function writeStoredViewMode(mode: AccountViewMode): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage quota errors
+  }
+  notifySessionListeners();
+}
+
 const sessionListeners = new Set<() => void>();
 
 function notifySessionListeners(): void {
@@ -90,7 +114,8 @@ function subscribeSessionToken(listener: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
     if (
       event.key === SESSION_STORAGE_KEY ||
-      event.key === SESSION_USER_STORAGE_KEY
+      event.key === SESSION_USER_STORAGE_KEY ||
+      event.key === VIEW_MODE_STORAGE_KEY
     ) {
       listener();
     }
@@ -122,6 +147,7 @@ function writeStoredSession(token: string | null, user?: User | null): void {
       lastParsedUser = null;
       window.localStorage.removeItem(SESSION_STORAGE_KEY);
       window.localStorage.removeItem(SESSION_USER_STORAGE_KEY);
+      window.localStorage.removeItem(VIEW_MODE_STORAGE_KEY);
     }
   } catch {
     // Ignore storage quota errors
@@ -157,6 +183,8 @@ export type SessionAuthContextValue = {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isTutor: boolean;
+  viewMode: AccountViewMode;
+  setViewMode: (mode: AccountViewMode) => void;
   needsOnboarding: boolean;
   requestEmailOtp: (args: {
     email: string;
@@ -192,6 +220,7 @@ const getClientHydratedSnapshot = () => true;
 const getServerHydratedSnapshot = () => false;
 const getServerTokenSnapshot = () => null;
 const getServerUserSnapshot = () => null;
+const getServerViewModeSnapshot = (): AccountViewMode => "admin";
 
 function SessionAuthInner({ children }: { children: ReactNode }) {
   const tokenHydrated = useSyncExternalStore(
@@ -208,6 +237,11 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
     subscribeSessionToken,
     readStoredUser,
     getServerUserSnapshot
+  );
+  const viewMode = useSyncExternalStore(
+    subscribeSessionToken,
+    readStoredViewMode,
+    getServerViewModeSnapshot
   );
   const seedAttemptedRef = useRef(false);
 
@@ -311,6 +345,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
           ...(adminKey?.trim() ? { adminKey: adminKey.trim() } : {}),
         });
         if (res.ok) {
+          writeStoredViewMode("admin");
           writeStoredSession(res.data.sessionToken, res.data.user);
         }
         return res;
@@ -437,6 +472,10 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
     [sessionToken, generateUploadUrlMutation]
   );
 
+  const setViewMode = useCallback((mode: AccountViewMode) => {
+    writeStoredViewMode(mode);
+  }, []);
+
   const value = useMemo<SessionAuthContextValue>(
     () => ({
       hydrated,
@@ -445,6 +484,8 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(user),
       isAdmin: Boolean(user && (user.isAdmin || user.role === "admin")),
       isTutor: Boolean(user && user.role === "tutor"),
+      viewMode,
+      setViewMode,
       needsOnboarding: Boolean(
         user && !user.onboardedAt && !user.isAdmin && user.role !== "admin"
       ),
@@ -459,6 +500,8 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
       hydrated,
       sessionToken,
       user,
+      viewMode,
+      setViewMode,
       requestEmailOtp,
       verifyEmailOtp,
       loginAdminWithKey,
