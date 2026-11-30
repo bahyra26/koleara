@@ -105,7 +105,6 @@ export function LandingView() {
                 width={1206}
                 height={1055}
                 preload
-                unoptimized
                 sizes="(min-width: 1400px) 760px, (min-width: 1200px) 680px, (min-width: 768px) 640px, 100vw"
                 className="landing-actors"
               />

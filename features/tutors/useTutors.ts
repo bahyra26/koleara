@@ -61,13 +61,13 @@ export function useTutorProfile(tutorId: string) {
     tutorId ? { tutorId } : "skip"
   );
 
-  // Stable 14-day window rounded to the hour so Convex query args stay memoized
+  // Stable 28-day window rounded to the hour so 4-week packages cover all weekly occurrences
   const [windowBounds] = useState(() => {
     const hourMs = 60 * 60 * 1000;
     const nowHour = Math.floor(Date.now() / hourMs) * hourMs;
     return {
       fromMs: nowHour,
-      toMs: nowHour + 14 * 24 * hourMs,
+      toMs: nowHour + 28 * 24 * hourMs,
     };
   });
 

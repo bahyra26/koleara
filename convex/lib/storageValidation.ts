@@ -1,7 +1,103 @@
 import type { Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export type StorageReferenceTable =
+  | "payments"
+  | "tutorApplications"
+  | "payouts"
+  | "paymentConfigs"
+  | "users"
+  | "tutors";
+
+export async function isStorageIdAlreadyReferenced(
+  ctx: QueryCtx | MutationCtx,
+  storageId: Id<"_storage">,
+  allowSameDoc?: { table: StorageReferenceTable; appId: string },
+): Promise<boolean> {
+  const [payments, apps, payouts, paymentConfig, users, tutors] =
+    await Promise.all([
+      ctx.db
+        .query("payments")
+        .withIndex("by_proofStorageId", (q) => q.eq("proofStorageId", storageId))
+        .take(2),
+      ctx.db
+        .query("tutorApplications")
+        .withIndex("by_proofStorageId", (q) => q.eq("proofStorageId", storageId))
+        .take(2),
+      ctx.db
+        .query("payouts")
+        .withIndex("by_proofStorageId", (q) => q.eq("proofStorageId", storageId))
+        .take(2),
+      ctx.db
+        .query("paymentConfigs")
+        .withIndex("by_key", (q) => q.eq("key", "default"))
+        .first(),
+      ctx.db
+        .query("users")
+        .withIndex("by_avatarStorageId", (q) => q.eq("avatarStorageId", storageId))
+        .take(2),
+      ctx.db
+        .query("tutors")
+        .withIndex("by_avatarStorageId", (q) => q.eq("avatarStorageId", storageId))
+        .take(2),
+    ]);
+
+  if (
+    payments.some(
+      (row) =>
+        !(allowSameDoc?.table === "payments" && row.appId === allowSameDoc.appId),
+    )
+  ) {
+    return true;
+  }
+  if (
+    apps.some(
+      (row) =>
+        !(
+          allowSameDoc?.table === "tutorApplications" &&
+          row.appId === allowSameDoc.appId
+        ),
+    )
+  ) {
+    return true;
+  }
+  if (
+    payouts.some(
+      (row) =>
+        !(allowSameDoc?.table === "payouts" && row.appId === allowSameDoc.appId),
+    )
+  ) {
+    return true;
+  }
+  if (
+    paymentConfig?.qrisStorageId === storageId &&
+    !(
+      allowSameDoc?.table === "paymentConfigs" &&
+      paymentConfig.key === allowSameDoc.appId
+    )
+  ) {
+    return true;
+  }
+  if (
+    users.some(
+      (row) =>
+        !(allowSameDoc?.table === "users" && row.appId === allowSameDoc.appId),
+    )
+  ) {
+    return true;
+  }
+  if (
+    tutors.some(
+      (row) =>
+        !(allowSameDoc?.table === "tutors" && row.appId === allowSameDoc.appId),
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
 
 const PROOF_MIME_TYPES = new Set([
   "image/jpeg",

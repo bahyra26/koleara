@@ -265,6 +265,9 @@ export default function AdminConsolePage() {
       setFeedback({ tone: "emphasis", text: uploaded.error });
       return;
     }
+    if (uploadedQrisPreview) {
+      URL.revokeObjectURL(uploadedQrisPreview);
+    }
     setUploadedQrisStorageId(uploaded.data.storageId);
     setUploadedQrisPreview(URL.createObjectURL(file));
     setFeedback({
@@ -291,6 +294,9 @@ export default function AdminConsolePage() {
     if (!res.ok) {
       setFeedback({ tone: "emphasis", text: res.error });
       return;
+    }
+    if (uploadedQrisPreview) {
+      URL.revokeObjectURL(uploadedQrisPreview);
     }
     setUploadedQrisStorageId(null);
     setUploadedQrisPreview(null);

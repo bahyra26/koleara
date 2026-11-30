@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/useAuth";
 import { useConversations } from "@/features/chat/useChat";
+import { formatShortName } from "@/lib/formatters";
 
 const PUBLIC_NAV_ITEMS = [
   { label: "Home", href: "/" },
@@ -13,6 +14,45 @@ const PUBLIC_NAV_ITEMS = [
   { label: "How It Works", href: "/#how-it-works" },
   { label: "FAQ", href: "/#faq" },
 ] as const;
+
+const PRE_HYDRATION_HEADER_SCRIPT = `
+(function () {
+  try {
+    var token = window.localStorage.getItem("koleara_session_token_v2");
+    var rawUser = window.localStorage.getItem("koleara_session_user_v2");
+    if (!token || !rawUser) return;
+    var u = JSON.parse(rawUser);
+    if (!u || typeof u.name !== "string") return;
+    var header = document.querySelector("[data-ssr-header]");
+    if (!header) return;
+    header.setAttribute("data-auth", "authenticated");
+    var guestNav = header.querySelector("[data-ssr-guest-nav]");
+    var authedNav = header.querySelector("[data-ssr-authed-nav]");
+    var guestAuth = header.querySelector("[data-ssr-guest-auth]");
+    var authedAuth = header.querySelector("[data-ssr-authed-auth]");
+    if (guestNav) guestNav.style.display = "none";
+    if (authedNav) authedNav.style.display = "";
+    if (guestAuth) guestAuth.style.display = "none";
+    if (authedAuth) authedAuth.style.display = "";
+    var tutorLink = header.querySelector("[data-ssr-tutor-link]");
+    if (tutorLink && u.role === "tutor") {
+      tutorLink.setAttribute("href", "/dashboard-tutor");
+      tutorLink.textContent = "Tutor Dashboard";
+    }
+    var adminLink = header.querySelector("[data-ssr-admin-link]");
+    if (adminLink && (u.isAdmin || u.role === "admin")) {
+      adminLink.style.display = "";
+    }
+    var words = u.name.trim().split(/\\s+/).filter(Boolean);
+    var shortName = words[0] ? words[0].slice(0, 18) : "";
+    if (words[1] && (shortName + " " + words[1]).length <= 18) {
+      shortName += " " + words[1];
+    }
+    var userEl = header.querySelector("[data-ssr-user-name]");
+    if (userEl) userEl.textContent = shortName;
+  } catch (_) {}
+})();
+`;
 
 type NavItem = { label: string; href: string };
 
@@ -23,6 +63,7 @@ function HeaderBar({
   rightSlot,
   mobileButton,
   mobileDrawer,
+  ssrHydrationBridge = false,
 }: {
   activePathname: string | null;
   authMode: "guest" | "authenticated";
@@ -30,20 +71,18 @@ function HeaderBar({
   rightSlot: ReactNode;
   mobileButton?: ReactNode;
   mobileDrawer?: ReactNode;
+  ssrHydrationBridge?: boolean;
 }) {
-  const isGuest = authMode === "guest";
   return (
     <header
       data-site-header=""
+      data-ssr-header={ssrHydrationBridge ? "" : undefined}
       data-auth={authMode}
       data-pathname={activePathname ?? "ssr"}
+      suppressHydrationWarning
       className="relative z-30"
     >
-      <div
-        className={`${
-          isGuest ? "site-header-inner pt-4 pb-2 sm:pt-5" : "py-3.5 sm:py-4"
-        } mx-auto flex max-w-[1360px] items-center justify-between gap-4 px-5 sm:px-8 md:gap-6 lg:px-10`}
-      >
+      <div className="site-header-inner mx-auto flex max-w-[1360px] items-center justify-between gap-4 px-5 pt-4 pb-2 sm:px-8 sm:pt-5 md:gap-6 lg:px-10">
         <Link
           href="/"
           className="inline-flex shrink-0 items-center rounded-lg transition-opacity hover:opacity-90"
@@ -54,66 +93,150 @@ function HeaderBar({
             width={214}
             height={104}
             priority
-            className={
-              isGuest
-                ? "site-logo h-12 w-auto sm:h-14 md:h-[60px]"
-                : "h-11 w-auto sm:h-12 md:h-[52px]"
-            }
+            className="site-logo h-12 w-auto sm:h-14 md:h-[60px]"
           />
         </Link>
 
-        <nav
-          aria-label="Main navigation"
-          className={
-            isGuest
-              ? "site-navigation hidden shrink-0 items-center gap-6 md:flex"
-              : "hidden shrink-0 items-center gap-4 lg:gap-7 md:flex"
-          }
-        >
-          {navItems.map((item) => {
-            const active =
-              item.href === "/"
-                ? activePathname === "/"
-                : Boolean(activePathname?.startsWith(item.href));
-            const isAdminLink = item.href === "/admin";
-            return (
+        {ssrHydrationBridge ? (
+          <>
+            <nav
+              aria-label="Main navigation"
+              data-ssr-guest-nav=""
+              suppressHydrationWarning
+              className="site-navigation hidden shrink-0 items-center gap-6 md:flex"
+            >
+              {PUBLIC_NAV_ITEMS.map((item) => (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  className="relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] font-normal text-[#A3ADB1] transition-colors hover:text-[#285B7B]"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+            <nav
+              aria-label="Main navigation"
+              data-ssr-authed-nav=""
+              suppressHydrationWarning
+              style={{ display: "none" }}
+              className="site-navigation hidden shrink-0 items-center gap-5 md:flex"
+            >
               <Link
-                key={item.label}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={
-                  isAdminLink
-                    ? `inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-4 py-1 text-[14px] font-semibold transition-colors ${
-                        active
-                          ? "border-[#215273] bg-[#215273] text-white"
-                          : "border-[#3979A5] bg-[#EAF2F7] text-[#215273] hover:bg-[#DCEAF3]"
-                      }`
-                    : `relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
-                        active
-                          ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
-                          : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
-                      }`
-                }
+                href="/cari"
+                className="relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] font-normal text-[#A3ADB1]"
               >
-                {item.label}
+                Find Tutor
               </Link>
-            );
-          })}
-        </nav>
+              <Link
+                href="/sesi"
+                className="relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] font-normal text-[#A3ADB1]"
+              >
+                My Sessions
+              </Link>
+              <Link
+                href="/jadi-tutor"
+                data-ssr-tutor-link=""
+                suppressHydrationWarning
+                className="relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] font-normal text-[#A3ADB1]"
+              >
+                Become Tutor
+              </Link>
+              <Link
+                href="/admin"
+                data-ssr-admin-link=""
+                data-admin-pill=""
+                suppressHydrationWarning
+                style={{ display: "none" }}
+                className="inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-[#3979A5] bg-[#EAF2F7] px-4 py-1 text-[15px] font-semibold text-[#215273]"
+              >
+                Admin
+              </Link>
+            </nav>
 
-        <div
-          className={
-            isGuest
-              ? "site-auth hidden shrink-0 items-center gap-3 md:flex"
-              : "hidden min-w-0 items-center gap-3 lg:gap-4 md:flex"
-          }
-        >
-          {rightSlot}
-        </div>
+            <div
+              data-ssr-guest-auth=""
+              suppressHydrationWarning
+              className="site-auth hidden shrink-0 items-center gap-3 md:flex"
+            >
+              <GuestAuthLinks />
+            </div>
+            <div
+              data-ssr-authed-auth=""
+              suppressHydrationWarning
+              style={{ display: "none" }}
+              className="site-auth hidden min-w-0 shrink-0 items-center gap-3 md:flex"
+            >
+              <Link
+                href="/chat"
+                className="site-chat-link inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-2 text-[16px] font-medium text-[#285B7B]"
+              >
+                <span>Chat</span>
+              </Link>
+              <Link
+                href="/onboarding"
+                className="site-user-link inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-[14.5px] font-medium text-[#5B686D]"
+              >
+                <span data-ssr-user-name="" suppressHydrationWarning />
+              </Link>
+              <span className="site-logout inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[14px] border border-[#D89B9B] px-5 py-2 text-[16px] font-semibold text-[#262626]">
+                Logout
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <nav
+              aria-label="Main navigation"
+              className="site-navigation hidden shrink-0 items-center gap-5 md:flex"
+            >
+              {navItems.map((item) => {
+                const active =
+                  item.href === "/"
+                    ? activePathname === "/"
+                    : Boolean(activePathname?.startsWith(item.href));
+                const isAdminLink = item.href === "/admin";
+                return (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    data-admin-pill={isAdminLink ? "" : undefined}
+                    aria-current={active ? "page" : undefined}
+                    className={
+                      isAdminLink
+                        ? `inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-4 py-1 text-[15px] font-semibold transition-colors ${
+                            active
+                              ? "border-[#215273] bg-[#215273] text-white"
+                              : "border-[#3979A5] bg-[#EAF2F7] text-[#215273] hover:bg-[#DCEAF3]"
+                          }`
+                        : `relative inline-flex min-h-11 items-center justify-center whitespace-nowrap text-[15px] transition-colors ${
+                            active
+                              ? "font-semibold text-[#3979A5] after:absolute after:bottom-[-1px] after:left-1/2 after:h-[2px] after:w-9 after:-translate-x-1/2 after:rounded-full after:bg-[#3979A5]"
+                              : "font-normal text-[#A3ADB1] hover:text-[#285B7B]"
+                          }`
+                    }
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <div className="site-auth hidden min-w-0 shrink-0 items-center gap-3 md:flex">
+              {rightSlot}
+            </div>
+          </>
+        )}
 
         {mobileButton}
       </div>
       {mobileDrawer}
+      {ssrHydrationBridge ? (
+        <script
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: PRE_HYDRATION_HEADER_SCRIPT }}
+        />
+      ) : null}
     </header>
   );
 }
@@ -144,6 +267,7 @@ export function HeaderFallback() {
       authMode="guest"
       navItems={PUBLIC_NAV_ITEMS}
       rightSlot={<GuestAuthLinks />}
+      ssrHydrationBridge
     />
   );
 }
@@ -183,7 +307,7 @@ export function Header() {
           <>
             <Link
               href="/chat"
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-2 text-[15px] font-medium text-[#285B7B] transition-colors hover:text-[#3979A5]"
+              className="site-chat-link inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-2 text-[16px] font-medium text-[#285B7B] transition-colors hover:text-[#3979A5]"
             >
               <span>Chat</span>
               {totalUnread > 0 ? (
@@ -194,15 +318,15 @@ export function Header() {
             </Link>
             <Link
               href="/onboarding"
-              className="inline-flex min-h-11 min-w-0 max-w-[180px] items-center text-[14px] font-medium text-[#5B686D] transition-colors hover:text-[#3979A5] lg:max-w-[280px] xl:max-w-[340px]"
+              className="site-user-link inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-[14.5px] font-medium text-[#5B686D] transition-colors hover:text-[#3979A5]"
               title={`${user.name} — Edit profile`}
             >
-              <span className="block truncate">{user.name}</span>
+              <span>{formatShortName(user.name)}</span>
             </Link>
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-[14px] border border-[#D89B9B] px-5 py-2 text-[15px] font-semibold text-[#262626] transition-colors hover:bg-[#F8EEEE]"
+              className="site-logout inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-[14px] border border-[#D89B9B] px-5 py-2 text-[16px] font-semibold text-[#262626] transition-colors hover:bg-[#F8EEEE]"
             >
               Logout
             </button>

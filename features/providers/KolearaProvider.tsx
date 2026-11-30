@@ -22,10 +22,13 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { LanguageCode, ServiceResult, User } from "@/lib/contracts";
 
 const SESSION_STORAGE_KEY = "koleara_session_token_v2";
+const SESSION_USER_STORAGE_KEY = "koleara_session_user_v2";
 const CONVEX_URL =
   process.env.NEXT_PUBLIC_CONVEX_URL ?? "http://127.0.0.1:3210";
 
 let browserConvexClient: ConvexReactClient | null = null;
+let lastRawUserJson: string | null = null;
+let lastParsedUser: User | null = null;
 
 function getOrCreateConvexClient(): ConvexReactClient {
   if (!browserConvexClient) {
@@ -44,6 +47,36 @@ function readStoredToken(): string | null {
   }
 }
 
+function readStoredUser(): User | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_USER_STORAGE_KEY);
+    if (!raw) {
+      lastRawUserJson = null;
+      lastParsedUser = null;
+      return null;
+    }
+    if (raw === lastRawUserJson) return lastParsedUser;
+    const parsed = JSON.parse(raw) as Partial<User>;
+    if (
+      parsed &&
+      typeof parsed.id === "string" &&
+      typeof parsed.email === "string" &&
+      typeof parsed.name === "string" &&
+      (parsed.role === "learner" ||
+        parsed.role === "tutor" ||
+        parsed.role === "admin")
+    ) {
+      lastRawUserJson = raw;
+      lastParsedUser = parsed as User;
+      return lastParsedUser;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 const sessionListeners = new Set<() => void>();
 
 function notifySessionListeners(): void {
@@ -55,7 +88,10 @@ function notifySessionListeners(): void {
 function subscribeSessionToken(listener: () => void): () => void {
   sessionListeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === SESSION_STORAGE_KEY) {
+    if (
+      event.key === SESSION_STORAGE_KEY ||
+      event.key === SESSION_USER_STORAGE_KEY
+    ) {
       listener();
     }
   };
@@ -70,18 +106,41 @@ function subscribeSessionToken(listener: () => void): () => void {
   };
 }
 
-function writeStoredToken(token: string | null): void {
+function writeStoredSession(token: string | null, user?: User | null): void {
   if (typeof window === "undefined") return;
   try {
     if (token) {
       window.localStorage.setItem(SESSION_STORAGE_KEY, token);
+      if (user) {
+        const serialized = JSON.stringify(user);
+        lastRawUserJson = serialized;
+        lastParsedUser = user;
+        window.localStorage.setItem(SESSION_USER_STORAGE_KEY, serialized);
+      }
     } else {
+      lastRawUserJson = null;
+      lastParsedUser = null;
       window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      window.localStorage.removeItem(SESSION_USER_STORAGE_KEY);
     }
   } catch {
     // Ignore storage quota errors
   }
   notifySessionListeners();
+}
+
+function syncStoredUserSnapshot(user: User): void {
+  if (typeof window === "undefined") return;
+  try {
+    const serialized = JSON.stringify(user);
+    if (serialized === lastRawUserJson) return;
+    lastRawUserJson = serialized;
+    lastParsedUser = user;
+    window.localStorage.setItem(SESSION_USER_STORAGE_KEY, serialized);
+    notifySessionListeners();
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 export type RequestOtpResult = ServiceResult<{
@@ -132,6 +191,7 @@ const subscribeHydratedNoop = () => () => {};
 const getClientHydratedSnapshot = () => true;
 const getServerHydratedSnapshot = () => false;
 const getServerTokenSnapshot = () => null;
+const getServerUserSnapshot = () => null;
 
 function SessionAuthInner({ children }: { children: ReactNode }) {
   const tokenHydrated = useSyncExternalStore(
@@ -143,6 +203,11 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
     subscribeSessionToken,
     readStoredToken,
     getServerTokenSnapshot
+  );
+  const cachedUser = useSyncExternalStore(
+    subscribeSessionToken,
+    readStoredUser,
+    getServerUserSnapshot
   );
   const seedAttemptedRef = useRef(false);
 
@@ -175,16 +240,24 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
     }
   }, [courses, ensureSeeded]);
 
-  // Clear expired/revoked session token automatically from external storage
+  // Revalidate cached user snapshot against Convex or clear on expired/revoked session
   useEffect(() => {
-    if (tokenHydrated && sessionToken && meQuery === null) {
-      writeStoredToken(null);
+    if (!tokenHydrated || !sessionToken) return;
+    if (meQuery === null) {
+      writeStoredSession(null);
+    } else if (meQuery !== undefined) {
+      syncStoredUserSnapshot(meQuery);
     }
   }, [tokenHydrated, sessionToken, meQuery]);
 
   const hydrated =
-    tokenHydrated && (!sessionToken || meQuery !== undefined);
-  const user: User | null = sessionToken ? (meQuery ?? null) : null;
+    tokenHydrated &&
+    (!sessionToken || meQuery !== undefined || cachedUser !== null);
+  const user: User | null = sessionToken
+    ? meQuery !== undefined
+      ? meQuery
+      : cachedUser
+    : null;
 
   const requestEmailOtp = useCallback(
     async (args: { email: string; mode: "login" | "signup"; name?: string }) => {
@@ -214,7 +287,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
       try {
         const res = await verifyEmailOtpMutation(args);
         if (res.ok) {
-          writeStoredToken(res.data.sessionToken);
+          writeStoredSession(res.data.sessionToken, res.data.user);
         }
         return res;
       } catch (error) {
@@ -238,7 +311,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
           ...(adminKey?.trim() ? { adminKey: adminKey.trim() } : {}),
         });
         if (res.ok) {
-          writeStoredToken(res.data.sessionToken);
+          writeStoredSession(res.data.sessionToken, res.data.user);
         }
         return res;
       } catch (error) {
@@ -257,7 +330,7 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     const activeToken = sessionToken;
-    writeStoredToken(null);
+    writeStoredSession(null);
     if (activeToken) {
       await logoutMutation({ sessionToken: activeToken }).catch(() => {});
     }
@@ -278,10 +351,14 @@ function SessionAuthInner({ children }: { children: ReactNode }) {
           error: "Login session not found.",
         };
       }
-      return await updateOnboardingMutation({
+      const res = await updateOnboardingMutation({
         sessionToken,
         ...args,
       });
+      if (res.ok) {
+        syncStoredUserSnapshot(res.data);
+      }
+      return res;
     },
     [sessionToken, updateOnboardingMutation]
   );

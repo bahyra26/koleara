@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { matchesTutorLocation } from "@/lib/matching";
 import { computePilotMetrics } from "@/lib/metrics";
 import {
@@ -224,6 +224,93 @@ function extractAdminKey(request: Request): string | undefined {
   return undefined;
 }
 
+const adminSessionTokenCache = new Map<
+  string,
+  { token: string; expiresAt: number }
+>();
+let localAdminFailCount = 0;
+let localAdminLockedUntil = 0;
+
+async function verifyOrExchangeAdminKey(rawKey: string): Promise<
+  | { status: "ok"; sessionToken?: string }
+  | { status: "rate_limited" }
+  | { status: "unauthorized" }
+> {
+  const trimmed = rawKey.trim();
+  if (!trimmed) return { status: "unauthorized" };
+
+  const now = Date.now();
+  const cacheKey = createHash("sha256").update(trimmed, "utf8").digest("hex");
+  const cached = adminSessionTokenCache.get(cacheKey);
+  if (cached && cached.expiresAt > now + 30_000) {
+    return { status: "ok", sessionToken: cached.token };
+  }
+
+  if (process.env.NEXT_PUBLIC_CONVEX_URL?.trim()) {
+    const loginRes = await callConvex(
+      "mutation",
+      "auth:loginAdminWithKey",
+      { adminKey: trimmed },
+      { allowProbeFailure: true }
+    );
+    if (loginRes.ok) {
+      const val = loginRes.value as {
+        ok?: boolean;
+        code?: string;
+        data?: { sessionToken?: string; expiresAt?: number };
+      } | null;
+      if (val?.ok && val.data?.sessionToken) {
+        const ttl = Math.min(
+          val.data.expiresAt ?? now + 5 * 60_000,
+          now + 5 * 60_000
+        );
+        adminSessionTokenCache.set(cacheKey, {
+          token: val.data.sessionToken,
+          expiresAt: ttl,
+        });
+        return { status: "ok", sessionToken: val.data.sessionToken };
+      }
+      if (val?.code === "RATE_LIMITED") {
+        return { status: "rate_limited" };
+      }
+      return { status: "unauthorized" };
+    }
+  }
+
+  const expected = process.env.KOLEARA_ADMIN_KEY?.trim();
+  if (!expected) return { status: "unauthorized" };
+
+  if (now < localAdminLockedUntil) {
+    return { status: "rate_limited" };
+  }
+
+  const expectedBuf = Buffer.from(expected, "utf8");
+  const providedBuf = Buffer.from(trimmed, "utf8");
+  if (
+    expectedBuf.length === providedBuf.length &&
+    timingSafeEqual(expectedBuf, providedBuf)
+  ) {
+    localAdminFailCount = 0;
+    localAdminLockedUntil = 0;
+    return { status: "ok" };
+  }
+
+  localAdminFailCount += 1;
+  if (localAdminFailCount >= 5) {
+    localAdminLockedUntil = now + 10 * 60_000;
+    localAdminFailCount = 0;
+  }
+  return { status: "unauthorized" };
+}
+
+async function resolveAdminSessionFromKey(
+  rawKey: string | undefined
+): Promise<string | undefined> {
+  if (!rawKey?.trim()) return undefined;
+  const exchanged = await verifyOrExchangeAdminKey(rawKey);
+  return exchanged.status === "ok" ? exchanged.sessionToken : undefined;
+}
+
 // shortcut: local non-production tests allow keyless admin calls when KOLEARA_ADMIN_KEY is unset; production requires x-admin-key or admin session
 async function verifyAdminRequest(
   request: Request
@@ -235,32 +322,30 @@ async function verifyAdminRequest(
   const providedKey = request.headers.get("x-admin-key")?.trim();
   const sessionToken = extractSessionToken(request);
 
-  if (providedKey && expected) {
-    const expectedBuf = Buffer.from(expected, "utf8");
-    const providedBuf = Buffer.from(providedKey, "utf8");
-    if (
-      expectedBuf.length === providedBuf.length &&
-      timingSafeEqual(expectedBuf, providedBuf)
-    ) {
-      return { ok: true, adminKey: providedKey, sessionToken };
+  if (providedKey) {
+    const exchanged = await verifyOrExchangeAdminKey(providedKey);
+    if (exchanged.status === "ok") {
+      return {
+        ok: true,
+        adminKey: providedKey,
+        sessionToken: sessionToken ?? exchanged.sessionToken,
+      };
     }
-    return {
-      ok: false,
-      response: jsonError("Kunci admin tidak valid.", 401, "UNAUTHORIZED"),
-    };
-  }
-
-  if (!providedKey && expected) {
-    const bearer = extractAdminKey(request);
-    if (bearer) {
-      const expectedBuf = Buffer.from(expected, "utf8");
-      const bearerBuf = Buffer.from(bearer, "utf8");
-      if (
-        expectedBuf.length === bearerBuf.length &&
-        timingSafeEqual(expectedBuf, bearerBuf)
-      ) {
-        return { ok: true, adminKey: bearer };
-      }
+    if (exchanged.status === "rate_limited") {
+      return {
+        ok: false,
+        response: jsonError(
+          "Terlalu banyak percobaan kunci admin salah. Coba lagi dalam 10 menit.",
+          429,
+          "RATE_LIMITED"
+        ),
+      };
+    }
+    if (expected || process.env.NODE_ENV === "production") {
+      return {
+        ok: false,
+        response: jsonError("Kunci admin tidak valid.", 401, "UNAUTHORIZED"),
+      };
     }
   }
 
@@ -274,6 +359,30 @@ async function verifyAdminRequest(
       : null;
     if (me && (me.isAdmin || me.role === "admin")) {
       return { ok: true, sessionToken };
+    }
+  }
+
+  if (!providedKey) {
+    const bearer = extractAdminKey(request);
+    if (bearer) {
+      const exchanged = await verifyOrExchangeAdminKey(bearer);
+      if (exchanged.status === "ok") {
+        return {
+          ok: true,
+          adminKey: bearer,
+          sessionToken: exchanged.sessionToken,
+        };
+      }
+      if (exchanged.status === "rate_limited") {
+        return {
+          ok: false,
+          response: jsonError(
+            "Terlalu banyak percobaan kunci admin salah. Coba lagi dalam 10 menit.",
+            429,
+            "RATE_LIMITED"
+          ),
+        };
+      }
     }
   }
 
@@ -735,10 +844,13 @@ export const GET = withBackendGuard(async function handleGet(
       );
     }
 
+    const effectiveSessionToken =
+      sessionToken ?? (await resolveAdminSessionFromKey(adminKey));
+
     const convexRes = await callConvex("query", "bookings:getBookingById", {
       bookingId,
       ...(userId ? { userId } : {}),
-      ...(sessionToken ? { sessionToken } : {}),
+      ...(effectiveSessionToken ? { sessionToken: effectiveSessionToken } : {}),
       ...(adminKey ? { adminKey } : {}),
       nowMs: Date.now(),
     });
@@ -789,13 +901,16 @@ export const GET = withBackendGuard(async function handleGet(
       );
     }
 
+    const effectiveSessionToken =
+      sessionToken ?? (await resolveAdminSessionFromKey(adminKey));
+
     const convexRes = await callConvex(
       "query",
       "payments:getCheckoutByBooking",
       {
         bookingId,
         ...(userId ? { userId } : {}),
-        ...(sessionToken ? { sessionToken } : {}),
+        ...(effectiveSessionToken ? { sessionToken: effectiveSessionToken } : {}),
         ...(adminKey ? { adminKey } : {}),
         nowMs: Date.now(),
       }
@@ -1006,9 +1121,11 @@ export const GET = withBackendGuard(async function handleGet(
     if (!sessionToken && !userId && !adminKey) {
       return jsonError("Autentikasi diperlukan.", 401, "UNAUTHORIZED");
     }
+    const effectiveSessionToken =
+      sessionToken ?? (await resolveAdminSessionFromKey(adminKey));
     const convexRes = await callConvex("query", "bookings:getSessionDetail", {
       bookingId,
-      ...(sessionToken ? { sessionToken } : {}),
+      ...(effectiveSessionToken ? { sessionToken: effectiveSessionToken } : {}),
       ...(userId ? { userId } : {}),
       ...(adminKey ? { adminKey } : {}),
       nowMs: Date.now(),
@@ -1027,6 +1144,9 @@ export const GET = withBackendGuard(async function handleGet(
       url.searchParams.get("userId") ??
       ""
     ).trim();
+    if (!sessionToken && !actorUserId) {
+      return jsonError("Autentikasi diperlukan.", 401, "UNAUTHORIZED");
+    }
     const convexRes = await callConvex("query", "auth:getMyPayoutAccount", {
       ...(sessionToken ? { sessionToken } : {}),
       ...(actorUserId ? { actorUserId } : {}),
@@ -1046,6 +1166,9 @@ export const GET = withBackendGuard(async function handleGet(
       url.searchParams.get("userId") ??
       ""
     ).trim();
+    if (!sessionToken && !actorUserId) {
+      return jsonError("Autentikasi diperlukan.", 401, "UNAUTHORIZED");
+    }
     const convexRes = await callConvex("query", "tutors:getTutorEarningsSummary", {
       ...(sessionToken ? { sessionToken } : {}),
       ...(actorUserId ? { actorUserId } : {}),
@@ -1300,6 +1423,58 @@ export const POST = withBackendGuard(async function handlePost(
       );
     }
 
+    const department =
+      typeof body.department === "string" && body.department.trim()
+        ? body.department.trim()
+        : undefined;
+    const rawCohort = body.cohort ?? body.cohort_year ?? body.cohortYear;
+    const cohort =
+      typeof rawCohort === "number" && Number.isInteger(rawCohort)
+        ? rawCohort
+        : undefined;
+    const rawTeachingMode = body.teaching_mode ?? body.teachingMode;
+    const teachingMode =
+      rawTeachingMode === "online" ||
+      rawTeachingMode === "offline_its" ||
+      rawTeachingMode === "hybrid"
+        ? rawTeachingMode
+        : undefined;
+    const rawCampusSpots = body.campus_spots ?? body.campusSpots;
+    const campusSpots = Array.isArray(rawCampusSpots)
+      ? (rawCampusSpots as unknown[]).map(String)
+      : undefined;
+    const rawLanguages = body.languages;
+    const languages = Array.isArray(rawLanguages)
+      ? (rawLanguages as unknown[]).filter(
+          (item): item is "id" | "en" => item === "id" || item === "en"
+        )
+      : undefined;
+    const rawProofStorageId = body.proof_storage_id ?? body.proofStorageId;
+    const proofStorageId =
+      typeof rawProofStorageId === "string" && rawProofStorageId.trim()
+        ? rawProofStorageId.trim()
+        : undefined;
+    const rawProofFileName = body.proof_file_name ?? body.proofFileName;
+    const proofFileName =
+      typeof rawProofFileName === "string" && rawProofFileName.trim()
+        ? rawProofFileName.trim()
+        : undefined;
+    const rawBank = body.payout_bank_or_wallet ?? body.payoutBankOrWallet;
+    const payoutBankOrWallet =
+      typeof rawBank === "string" && rawBank.trim()
+        ? rawBank.trim()
+        : undefined;
+    const rawAccName = body.payout_account_name ?? body.payoutAccountName;
+    const payoutAccountName =
+      typeof rawAccName === "string" && rawAccName.trim()
+        ? rawAccName.trim()
+        : undefined;
+    const rawAccNum = body.payout_account_number ?? body.payoutAccountNumber;
+    const payoutAccountNumber =
+      typeof rawAccNum === "string" && rawAccNum.trim()
+        ? rawAccNum.trim()
+        : undefined;
+
     const convexRes = await callConvex(
       "mutation",
       "tutors:submitApplication",
@@ -1307,11 +1482,21 @@ export const POST = withBackendGuard(async function handlePost(
         ...(sessionToken ? { sessionToken } : {}),
         userId,
         name,
+        ...(department ? { department } : {}),
+        ...(cohort !== undefined ? { cohort } : {}),
         courseIds,
         topics,
         bio,
         hourlyRate,
+        ...(teachingMode ? { teachingMode } : {}),
+        ...(campusSpots ? { campusSpots } : {}),
+        ...(languages && languages.length > 0 ? { languages } : {}),
         slots,
+        ...(proofStorageId ? { proofStorageId } : {}),
+        ...(proofFileName ? { proofFileName } : {}),
+        ...(payoutBankOrWallet ? { payoutBankOrWallet } : {}),
+        ...(payoutAccountName ? { payoutAccountName } : {}),
+        ...(payoutAccountNumber ? { payoutAccountNumber } : {}),
       }
     );
 
@@ -1587,6 +1772,13 @@ export const POST = withBackendGuard(async function handlePost(
 
   // 9. POST /api/demo/reset
   if (path === "demo/reset") {
+    if (!isMockApiFallbackAllowed()) {
+      return jsonError(
+        "Demo reset dinonaktifkan di lingkungan produksi.",
+        403,
+        "DEMO_DISABLED"
+      );
+    }
     const adminCheck = await verifyAdminRequest(request);
     if (!adminCheck.ok) return adminCheck.response;
 

@@ -97,7 +97,8 @@ export default defineSchema({
     .index("by_appId", ["appId"])
     .index("by_email", ["email"])
     .index("by_nrp", ["nrp"])
-    .index("by_role", ["role"]),
+    .index("by_role", ["role"])
+    .index("by_avatarStorageId", ["avatarStorageId"]),
 
   otpChallenges: defineTable({
     email: v.string(),
@@ -158,7 +159,8 @@ export default defineSchema({
   })
     .index("by_appId", ["appId"])
     .index("by_userId", ["userId"])
-    .index("by_verified_and_hourlyRate", ["verified", "hourlyRate"]),
+    .index("by_verified_and_hourlyRate", ["verified", "hourlyRate"])
+    .index("by_avatarStorageId", ["avatarStorageId"]),
 
   availabilitySlots: defineTable({
     appId: v.string(),
@@ -198,7 +200,8 @@ export default defineSchema({
   })
     .index("by_appId", ["appId"])
     .index("by_userId_and_createdAt", ["userId", "createdAt"])
-    .index("by_status_and_createdAt", ["status", "createdAt"]),
+    .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_proofStorageId", ["proofStorageId"]),
 
   tutorPayoutAccounts: defineTable({
     tutorId: v.string(),
@@ -216,6 +219,13 @@ export default defineSchema({
     learnerId: v.string(),
     tutorId: v.string(),
     lastMessageAt: v.number(),
+    lastMessageId: v.optional(v.string()),
+    lastMessageSenderId: v.optional(v.string()),
+    lastMessageType: v.optional(messageTypeValidator),
+    lastMessageContent: v.optional(v.string()),
+    lastMessageBookingId: v.optional(v.string()),
+    unreadByLearner: v.optional(v.number()),
+    unreadByTutor: v.optional(v.number()),
   })
     .index("by_appId", ["appId"])
     .index("by_learnerId_and_tutorId", ["learnerId", "tutorId"])
@@ -297,7 +307,8 @@ export default defineSchema({
     .index("by_appId", ["appId"])
     .index("by_bookingId", ["bookingId"])
     .index("by_midtransOrderId", ["midtransOrderId"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_proofStorageId", ["proofStorageId"]),
 
   sessionReviews: defineTable({
     appId: v.string(),
@@ -327,7 +338,8 @@ export default defineSchema({
   })
     .index("by_appId", ["appId"])
     .index("by_tutorId_and_createdAt", ["tutorId", "createdAt"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_proofStorageId", ["proofStorageId"]),
 
   paymentConfigs: defineTable({
     key: v.string(), // "default"

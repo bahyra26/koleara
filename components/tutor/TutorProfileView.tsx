@@ -82,20 +82,24 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
   const scheduleColumns = useMemo(() => {
     if (!tutor) return [];
     const base = buildTutorScheduleMatrix(tutor, availabilitySlots);
+    const weekMs = 7 * 24 * 60 * 60 * 1000;
     return base.map((col) => ({
       ...col,
       cells: col.cells.map((cell) => {
         if (!cell.available) return cell;
         const startAt = resolveNextSlotTimestampWib(cell.id);
         if (!startAt) return cell;
-        const endAt = startAt + 60 * 60_000;
-        const isBooked = busySlots.some(
-          (slot) => startAt < slot.endAt && slot.startAt < endAt
-        );
+        const isBooked = Array.from({ length: sessionCount }, (_, k) => {
+          const occStart = startAt + k * weekMs;
+          const occEnd = occStart + 60 * 60_000;
+          return busySlots.some(
+            (slot) => occStart < slot.endAt && slot.startAt < occEnd
+          );
+        }).some(Boolean);
         return { ...cell, available: !isBooked };
       }),
     }));
-  }, [tutor, availabilitySlots, busySlots]);
+  }, [tutor, availabilitySlots, busySlots, sessionCount]);
 
   if (!hydrated || !tutorHydrated) {
     return (
@@ -133,16 +137,29 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
     selectedCourseIdOverride ?? undefined
   );
   const selectedCourse = primaryCourse ?? courses[0];
+  const courseTopics = selectedCourse?.topics ?? [];
+  const scopedTutorTopics =
+    courseTopics.length > 0
+      ? tutor.topics.filter((t) => courseTopics.includes(t))
+      : tutor.topics;
+  const topicCandidates =
+    scopedTutorTopics.length > 0 ? scopedTutorTopics : courseTopics;
   const selectedTopic =
-    selectedTopicOverride ??
-    tutor.topics[0] ??
-    selectedCourse?.topics[0] ??
-    selectedCourse?.name ??
-    "";
+    selectedTopicOverride && topicCandidates.includes(selectedTopicOverride)
+      ? selectedTopicOverride
+      : (topicCandidates[0] ?? selectedCourse?.name ?? "");
   const physicsTheme = isPhysicsCourse(primaryCourse?.id);
   const bioSegments = getTutorBioSegments(tutor);
   const totalPrice = tutor.hourlyRate * sessionCount;
   const isViewingOwnTutorAccount = Boolean(user && tutor.userId === user.id);
+
+  const rawSelectedCell = selectedSlotId
+    ? scheduleColumns
+        .flatMap((col) => col.cells)
+        .find((item) => item.id === selectedSlotId)
+    : undefined;
+  const selectedCell = rawSelectedCell?.available ? rawSelectedCell : undefined;
+  const activeSelectedSlotId = selectedCell ? selectedCell.id : null;
 
   const handleSelectSlot = (slotId: string) => {
     setFeedback(null);
@@ -165,7 +182,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
   };
 
   const handleBookSession = () => {
-    if (!selectedSlotId) {
+    if (!activeSelectedSlotId) {
       setFeedback("Pick an available time slot on the left first.");
       firstAvailableBtnRef.current?.focus();
       return;
@@ -180,10 +197,10 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
   };
 
   const handlePayNow = async () => {
-    if (!user || !sessionToken || !selectedSlotId || !selectedCourse) return;
+    if (!user || !sessionToken || !activeSelectedSlotId || !selectedCourse) return;
     setPaymentError(null);
 
-    const startAt = resolveNextSlotTimestampWib(selectedSlotId);
+    const startAt = resolveNextSlotTimestampWib(activeSelectedSlotId);
     if (!startAt) {
       setPaymentError("Selected time slot is invalid.");
       return;
@@ -233,14 +250,9 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
     return { ok: true as const };
   };
 
-  const selectedCell = selectedSlotId
-    ? scheduleColumns
-        .flatMap((col) => col.cells)
-        .find((item) => item.id === selectedSlotId)
-    : undefined;
   const selectedSlotDisplay = selectedCell
     ? `${selectedCell.dayLabel} ${selectedCell.displayTime}`
-    : (selectedSlotId ?? "");
+    : "";
 
   const firstAvailableId = scheduleColumns
     .flatMap((col) => col.cells)
@@ -401,7 +413,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
                       </p>
                       <div className="mt-2.5 flex flex-col gap-2.5">
                         {col.cells.map((cell) => {
-                          const selected = selectedSlotId === cell.id;
+                          const selected = activeSelectedSlotId === cell.id;
                           if (!cell.available) {
                             return (
                               <button
@@ -494,7 +506,7 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
               aria-live="polite"
               className="mx-auto flex min-h-11 w-full max-w-[276px] items-center justify-center rounded-[13px] bg-[#8EB0C6] px-4 py-2 text-center text-[11.5px]"
             >
-              {selectedSlotId ? (
+              {activeSelectedSlotId ? (
                 <p className="truncate text-[#162733]">
                   <strong className="font-semibold">{selectedSlotDisplay}</strong>
                   <span className="mx-1.5 text-[#3B596E]">|</span>
@@ -665,7 +677,10 @@ function TutorProfileContent({ tutorId }: { tutorId: string }) {
         diagnosticNotes={diagnosticNotes}
         submitting={submittingBooking}
         error={paymentError}
-        onChangeCourseId={setSelectedCourseId}
+        onChangeCourseId={(next) => {
+          setSelectedCourseId(next);
+          setSelectedTopic(null);
+        }}
         onChangeTopic={setSelectedTopic}
         onChangeDifficulty={setDifficultyTier}
         onChangeDiagnosticNotes={setDiagnosticNotes}

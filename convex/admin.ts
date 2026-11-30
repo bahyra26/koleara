@@ -7,7 +7,10 @@ import {
   mapTutorDoc,
   resolveSessionUser,
 } from "./lib/auth";
-import { validateStoredUpload } from "./lib/storageValidation";
+import {
+  isStorageIdAlreadyReferenced,
+  validateStoredUpload,
+} from "./lib/storageValidation";
 import { badgeValidator } from "./schema";
 import {
   bookingObjectValidator,
@@ -509,6 +512,13 @@ export const createPayoutBatch = mutation({
       const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
       if (!check.ok) {
         return check;
+      }
+      if (await isStorageIdAlreadyReferenced(ctx, args.proofStorageId)) {
+        return {
+          ok: false as const,
+          code: "DUPLICATE_PROOF_FILE",
+          error: "This payout receipt file is already linked to another record.",
+        };
       }
     }
 

@@ -303,6 +303,13 @@ const INITIAL_CONVERSATIONS = [
     learnerId: "user-learner-demo",
     tutorId: "tutor-nadia",
     lastMessageAt: SEED_BASE_TIME + 5 * 60 * 1000,
+    lastMessageId: "msg-seed-2",
+    lastMessageSenderId: "user-tutor-1",
+    lastMessageType: "text" as const,
+    lastMessageContent:
+      "Hi Bima! Of course. Let me know which time slot works best for you.",
+    unreadByLearner: 1,
+    unreadByTutor: 0,
   },
 ];
 
@@ -558,6 +565,9 @@ export const resetDemoData = mutation({
   },
   returns: v.object({ reset: v.boolean() }),
   handler: async (ctx, args) => {
+    if (!isDemoFallbackAllowed()) {
+      return { reset: false };
+    }
     const admin = await isAdminRequestAuthorized(ctx, {
       sessionToken: args.sessionToken,
       adminKey: args.adminKey,

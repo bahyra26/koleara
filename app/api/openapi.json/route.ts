@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   return NextResponse.json(spec, {
     headers: {
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": "no-store",
+      "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
     },
   });
 }

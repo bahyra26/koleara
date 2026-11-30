@@ -97,6 +97,8 @@ export const getOrCreateConversation = mutation({
       learnerId: learner.appId,
       tutorId: args.tutorId,
       lastMessageAt: now,
+      unreadByLearner: 0,
+      unreadByTutor: 0,
     });
 
     return {
@@ -227,6 +229,44 @@ export const listConversations = query({
 
     const summaries = await Promise.all(
       eligible.map(async ({ conv, learner, tutor, isLearner }) => {
+        if (
+          conv.unreadByLearner !== undefined &&
+          conv.unreadByTutor !== undefined
+        ) {
+          const unreadCount = isLearner
+            ? conv.unreadByLearner
+            : conv.unreadByTutor;
+          const lastMessage =
+            conv.lastMessageId &&
+            conv.lastMessageSenderId &&
+            conv.lastMessageType
+              ? {
+                  id: conv.lastMessageId,
+                  conversationId: conv.appId,
+                  senderId: conv.lastMessageSenderId,
+                  type: conv.lastMessageType,
+                  content: conv.lastMessageContent,
+                  bookingId: conv.lastMessageBookingId,
+                  createdAt: conv.lastMessageAt,
+                }
+              : null;
+
+          return {
+            conversation: {
+              id: conv.appId,
+              learnerId: conv.learnerId,
+              tutorId: conv.tutorId,
+              lastMessageAt: conv.lastMessageAt,
+            },
+            learner,
+            tutor,
+            peerName: isLearner ? tutor.name : learner.name,
+            peerRoleLabel: isLearner ? "Tutor" : "Student",
+            lastMessage,
+            unreadCount,
+          };
+        }
+
         const recentMessagesDesc = await ctx.db
           .query("messages")
           .withIndex("by_conversationId_and_createdAt", (q) =>
@@ -449,8 +489,19 @@ export const sendMessage = mutation({
       createdAt: now,
     });
 
+    const isSenderLearner = conversation.learnerId === actor.appId;
+    const baseLearnerUnread = conversation.unreadByLearner ?? 0;
+    const baseTutorUnread = conversation.unreadByTutor ?? 0;
+
     await ctx.db.patch("conversations", conversation._id, {
       lastMessageAt: now,
+      lastMessageId: appId,
+      lastMessageSenderId: actor.appId,
+      lastMessageType: "text",
+      lastMessageContent: trimmed,
+      lastMessageBookingId: undefined,
+      unreadByLearner: isSenderLearner ? baseLearnerUnread : baseLearnerUnread + 1,
+      unreadByTutor: isSenderLearner ? baseTutorUnread + 1 : baseTutorUnread,
     });
 
     return {
@@ -533,6 +584,13 @@ export const markRead = mutation({
         await ctx.db.patch("messages", msg._id, { readAt: now });
       }
     }
+
+    const isReaderLearner = conversation.learnerId === actor.appId;
+    await ctx.db.patch(
+      "conversations",
+      conversation._id,
+      isReaderLearner ? { unreadByLearner: 0 } : { unreadByTutor: 0 },
+    );
     return { ok: true };
   },
 });
@@ -623,11 +681,12 @@ export const getConversationDetail = query({
           amount: p.amount,
           status: p.status,
           paymentMethod: p.paymentMethod,
-          proofName: p.proofName,
-          proofStorageId: p.proofStorageId,
-          proofUrl: p.proofStorageId
-            ? ((await ctx.storage.getUrl(p.proofStorageId)) ?? undefined)
-            : undefined,
+          proofName: isLearner ? p.proofName : undefined,
+          proofStorageId: isLearner ? p.proofStorageId : undefined,
+          proofUrl:
+            isLearner && p.proofStorageId
+              ? ((await ctx.storage.getUrl(p.proofStorageId)) ?? undefined)
+              : undefined,
           midtransOrderId: p.midtransOrderId,
           midtransTransactionId: p.midtransTransactionId,
           midtransSnapToken: p.midtransSnapToken,

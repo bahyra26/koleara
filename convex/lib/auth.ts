@@ -5,8 +5,9 @@ import { constantTimeStringEqual, sha256Hex } from "../../lib/validators";
 export const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const OTP_COOLDOWN_MS = 60 * 1000; // 60 seconds
 export const OTP_MAX_ATTEMPTS = 5;
-export const OTP_GLOBAL_MAX_PER_MINUTE = 30;
+export const OTP_GLOBAL_MAX_PER_MINUTE = 120;
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const ADMIN_LOCKOUT_BUCKET_EMAIL = "admin-key-lockout@student.its.ac.id";
 
 /**
  * Fail-closed: demo OTP / fallback actorUserId is ONLY enabled when
@@ -94,6 +95,64 @@ export async function resolveActorUser(
     .first();
 }
 
+function isMutationCtx(ctx: QueryCtx | MutationCtx): ctx is MutationCtx {
+  return "patch" in ctx.db && typeof ctx.db.patch === "function";
+}
+
+export async function verifyAdminKeyWithLockout(
+  ctx: MutationCtx,
+  rawAdminKey: string | undefined,
+  nowMs = Date.now(),
+): Promise<{ ok: true } | { ok: false; locked: boolean }> {
+  const expectedKey = env.KOLEARA_ADMIN_KEY?.trim();
+  const provided = rawAdminKey?.trim() ?? "";
+  if (!expectedKey || !provided) {
+    return { ok: false, locked: false };
+  }
+
+  const recentAttempt = await ctx.db
+    .query("otpChallenges")
+    .withIndex("by_email_and_createdAt", (q) =>
+      q.eq("email", ADMIN_LOCKOUT_BUCKET_EMAIL),
+    )
+    .order("desc")
+    .first();
+
+  const activeLockWindow =
+    recentAttempt && !recentAttempt.consumedAt && recentAttempt.expiresAt > nowMs
+      ? recentAttempt
+      : null;
+
+  if (activeLockWindow && activeLockWindow.attempts >= OTP_MAX_ATTEMPTS) {
+    return { ok: false, locked: true };
+  }
+
+  if (!constantTimeStringEqual(provided, expectedKey)) {
+    if (activeLockWindow) {
+      await ctx.db.patch("otpChallenges", activeLockWindow._id, {
+        attempts: activeLockWindow.attempts + 1,
+      });
+    } else {
+      await ctx.db.insert("otpChallenges", {
+        email: ADMIN_LOCKOUT_BUCKET_EMAIL,
+        codeHash: "admin-key-lockout",
+        mode: "login",
+        expiresAt: nowMs + OTP_TTL_MS,
+        attempts: 1,
+        createdAt: nowMs,
+      });
+    }
+    return { ok: false, locked: false };
+  }
+
+  if (activeLockWindow) {
+    await ctx.db.patch("otpChallenges", activeLockWindow._id, {
+      consumedAt: nowMs,
+    });
+  }
+  return { ok: true };
+}
+
 export async function isAdminRequestAuthorized(
   ctx: QueryCtx | MutationCtx,
   params: {
@@ -111,8 +170,16 @@ export async function isAdminRequestAuthorized(
 
   const expectedKey = env.KOLEARA_ADMIN_KEY?.trim();
   if (expectedKey) {
-    const provided = params.adminKey?.trim();
-    if (provided && constantTimeStringEqual(provided, expectedKey)) {
+    // Reject raw adminKey on read-only QueryCtx so unthrottled queries cannot be used as a brute-force oracle.
+    if (!isMutationCtx(ctx)) {
+      return { authorized: false };
+    }
+    const verified = await verifyAdminKeyWithLockout(
+      ctx,
+      params.adminKey,
+      params.nowMs ?? Date.now(),
+    );
+    if (verified.ok) {
       return { authorized: true, adminUserId: "admin-key" };
     }
     return { authorized: false };

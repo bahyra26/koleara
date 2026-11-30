@@ -363,8 +363,13 @@ export function TutorPaymentConfirmModal({
 }) {
   const activeCourse =
     courses.find((c) => c.id === selectedCourseId) ?? courses[0];
+  const courseTopics = activeCourse?.topics ?? [];
+  const scopedTutorTopics =
+    courseTopics.length > 0
+      ? tutor.topics.filter((t) => courseTopics.includes(t))
+      : tutor.topics;
   const topicOptions =
-    tutor.topics.length > 0 ? tutor.topics : (activeCourse?.topics ?? []);
+    scopedTutorTopics.length > 0 ? scopedTutorTopics : courseTopics;
 
   return (
     <DialogShell

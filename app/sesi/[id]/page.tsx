@@ -204,8 +204,8 @@ function SessionTrackerContent() {
   const canLearnerReview =
     isLearner &&
     !(review && booking.status === "completed") &&
-    (booking.status === "paid" ||
-      booking.status === "tutor_marked_done" ||
+    (((booking.status === "paid" || booking.status === "tutor_marked_done") &&
+      sessionHasStarted) ||
       booking.status === "completed");
 
   const handleAccept = async () => {

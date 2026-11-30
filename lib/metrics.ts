@@ -78,6 +78,7 @@ export function computePilotMetrics(input: {
       b.status === "accepted" ||
       b.status === "paid" ||
       b.status === "tutor_marked_done" ||
+      b.status === "disputed" ||
       b.status === "completed"
     ) {
       acceptedOrPaidBookings += 1;
@@ -85,6 +86,7 @@ export function computePilotMetrics(input: {
     if (
       b.status === "paid" ||
       b.status === "tutor_marked_done" ||
+      b.status === "disputed" ||
       b.status === "completed"
     ) {
       paidBookings += 1;

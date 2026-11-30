@@ -146,3 +146,22 @@ export function getInitials(name: string): string {
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
+
+/**
+ * Shortens long multi-word names cleanly on word boundaries (e.g. "Rayyan Ahmad Bahy Rachmandika" -> "Rayyan Ahmad").
+ */
+export function formatShortName(
+  name: string,
+  maxWords = 2,
+  maxChars = 18
+): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "";
+  const picked: string[] = [words[0]!.slice(0, maxChars)];
+  for (let i = 1; i < Math.min(words.length, maxWords); i += 1) {
+    const candidate = `${picked.join(" ")} ${words[i]}`;
+    if (candidate.length > maxChars) break;
+    picked.push(words[i]!);
+  }
+  return picked.join(" ");
+}

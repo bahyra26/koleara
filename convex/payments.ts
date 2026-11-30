@@ -17,7 +17,11 @@ import {
   mapUserDoc,
   resolveActorUser,
 } from "./lib/auth";
-import { validateStoredUpload } from "./lib/storageValidation";
+import { hasTutorScheduleConflict } from "./lib/schedule";
+import {
+  isStorageIdAlreadyReferenced,
+  validateStoredUpload,
+} from "./lib/storageValidation";
 import { paymentModeValidator } from "./schema";
 import {
   bookingObjectValidator,
@@ -31,84 +35,24 @@ import {
   userObjectValidator,
 } from "./validators";
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-const ACTIVE_LOCK_STATUSES = new Set([
-  "accepted",
-  "paid",
-  "tutor_marked_done",
-  "disputed",
-  "completed",
-]);
-
-function expandPaymentBookingWindows(row: {
-  startAt: number;
-  durationMinutes: number;
-  sessionCount?: number;
-  completedSessionsCount?: number;
-  status: string;
-}): Array<{ startAt: number; endAt: number }> {
-  const durMs = row.durationMinutes * 60_000;
-  if (row.status === "completed") {
-    return [{ startAt: row.startAt, endAt: row.startAt + durMs }];
-  }
-  const total = row.sessionCount ?? 1;
-  const done = row.completedSessionsCount ?? 0;
-  const remaining = Math.max(1, total - done);
-  const windows: Array<{ startAt: number; endAt: number }> = [];
-  for (let k = 0; k < remaining; k += 1) {
-    const s = row.startAt + k * WEEK_MS;
-    windows.push({ startAt: s, endAt: s + durMs });
-  }
-  return windows;
-}
-
-async function hasOtherActiveConflict(
-  ctx: MutationCtx,
-  booking: Doc<"bookings">,
-): Promise<boolean> {
-  const count = booking.sessionCount ?? 1;
-  const candidateWindows = expandPaymentBookingWindows(booking);
-  const windowStart = booking.startAt - 3 * WEEK_MS - 60 * 60_000;
-  const windowEnd =
-    booking.startAt + (count - 1) * WEEK_MS + booking.durationMinutes * 60_000;
-  const rows = await ctx.db
-    .query("bookings")
-    .withIndex("by_tutorId_and_startAt", (q) =>
-      q
-        .eq("tutorId", booking.tutorId)
-        .gt("startAt", windowStart)
-        .lt("startAt", windowEnd),
-    )
-    .take(100);
-
-  return rows.some((other) => {
-    if (other.appId === booking.appId) return false;
-    if (!ACTIVE_LOCK_STATUSES.has(other.status)) return false;
-    const otherWindows = expandPaymentBookingWindows(other);
-    return candidateWindows.some((cand) =>
-      otherWindows.some(
-        (ow) => cand.startAt < ow.endAt && ow.startAt < cand.endAt,
-      ),
-    );
-  });
-}
-
 async function mapPaymentDoc(
   ctx: QueryCtx | MutationCtx,
   row: Doc<"payments">,
+  options?: { includeProof?: boolean },
 ) {
-  const proofUrl = row.proofStorageId
-    ? ((await ctx.storage.getUrl(row.proofStorageId)) ?? undefined)
-    : undefined;
+  const includeProof = options?.includeProof ?? true;
+  const proofUrl =
+    includeProof && row.proofStorageId
+      ? ((await ctx.storage.getUrl(row.proofStorageId)) ?? undefined)
+      : undefined;
   return {
     id: row.appId,
     bookingId: row.bookingId,
     amount: row.amount,
     status: row.status,
     paymentMethod: row.paymentMethod,
-    proofName: row.proofName,
-    proofStorageId: row.proofStorageId,
+    proofName: includeProof ? row.proofName : undefined,
+    proofStorageId: includeProof ? row.proofStorageId : undefined,
     proofUrl,
     midtransOrderId: row.midtransOrderId,
     midtransTransactionId: row.midtransTransactionId,
@@ -228,6 +172,18 @@ export const updatePaymentConfig = mutation({
       if (!check.ok) {
         return check;
       }
+      const reused = await isStorageIdAlreadyReferenced(
+        ctx,
+        args.qrisStorageId,
+        { table: "paymentConfigs", appId: "default" },
+      );
+      if (reused) {
+        return {
+          ok: false as const,
+          code: "DUPLICATE_PROOF_FILE",
+          error: "This QRIS image is already linked to another record.",
+        };
+      }
     }
 
     const existing = await ctx.db
@@ -342,9 +298,11 @@ export const getCheckoutByBooking = query({
 
     const revealContact =
       admin.authorized || canRevealSensitiveContact(booking.status);
+    const includeProof =
+      admin.authorized || Boolean(actor && actor.appId === booking.learnerId);
 
     const payment = paymentRow
-      ? await mapPaymentDoc(ctx, paymentRow)
+      ? await mapPaymentDoc(ctx, paymentRow, { includeProof })
       : {
           id: `pay-${booking.appId}`,
           bookingId: booking.appId,
@@ -550,26 +508,19 @@ export const submitDemoProof = mutation({
       };
     }
 
-    if (args.proofStorageId) {
-      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
-      if (!check.ok) {
-        return check;
-      }
-
-      const recentPayments = await ctx.db.query("payments").order("desc").take(200);
-      const reusedElsewhere = recentPayments.some(
-        (p) =>
-          p.bookingId !== booking.appId &&
-          p.proofStorageId !== undefined &&
-          p.proofStorageId === args.proofStorageId,
-      );
-      if (reusedElsewhere) {
-        return {
-          ok: false as const,
-          code: "DUPLICATE_PROOF_FILE",
-          error: "This receipt file has already been submitted for another booking.",
-        };
-      }
+    if (
+      booking.startAt <= now ||
+      (booking.paymentDeadlineAt !== undefined && now > booking.paymentDeadlineAt)
+    ) {
+      await ctx.db.patch("bookings", booking._id, {
+        status: "expired",
+        escrowStatus: "none",
+      });
+      return {
+        ok: false as const,
+        code: "OFFER_EXPIRED",
+        error: "Payment window has expired. Please request a new session slot.",
+      };
     }
 
     const existing = await ctx.db
@@ -592,8 +543,29 @@ export const submitDemoProof = mutation({
       };
     }
 
-    const safeFileName = sanitizeProofFileName(args.proofName);
     const appId = existing?.appId ?? `pay-${booking.appId}`;
+
+    if (args.proofStorageId) {
+      const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
+      if (!check.ok) {
+        return check;
+      }
+
+      const reusedElsewhere = await isStorageIdAlreadyReferenced(
+        ctx,
+        args.proofStorageId,
+        { table: "payments", appId },
+      );
+      if (reusedElsewhere) {
+        return {
+          ok: false as const,
+          code: "DUPLICATE_PROOF_FILE",
+          error: "This receipt file has already been submitted for another record.",
+        };
+      }
+    }
+
+    const safeFileName = sanitizeProofFileName(args.proofName);
 
     let docId = existing?._id;
     if (existing) {
@@ -691,7 +663,16 @@ export const simulateVerification = mutation({
     }
 
     if (args.decision === "approve") {
-      if (await hasOtherActiveConflict(ctx, booking)) {
+      const conflicted = await hasTutorScheduleConflict(ctx, {
+        tutorId: booking.tutorId,
+        startAt: booking.startAt,
+        durationMinutes: booking.durationMinutes,
+        sessionCount: booking.sessionCount,
+        completedSessionsCount: booking.completedSessionsCount,
+        status: booking.status,
+        excludeBookingAppId: booking.appId,
+      });
+      if (conflicted) {
         return {
           ok: false as const,
           code: "SCHEDULE_CONFLICT",
@@ -763,6 +744,32 @@ export const simulateVerification = mutation({
       rejectionReason,
     });
 
+    if (booking.paymentExpiryJobId) {
+      await ctx.scheduler.cancel(booking.paymentExpiryJobId);
+    }
+
+    if (booking.startAt <= now) {
+      await ctx.db.patch("bookings", booking._id, {
+        status: "expired",
+        escrowStatus: "none",
+        paymentExpiryJobId: undefined,
+      });
+    } else {
+      const nextDeadline = Math.min(
+        booking.startAt,
+        Math.max(booking.paymentDeadlineAt ?? 0, now + 30 * 60_000),
+      );
+      const nextJobId = await ctx.scheduler.runAt(
+        nextDeadline,
+        internal.bookings.expireUnpaidBooking,
+        { bookingId: booking.appId },
+      );
+      await ctx.db.patch("bookings", booking._id, {
+        paymentDeadlineAt: nextDeadline,
+        paymentExpiryJobId: nextJobId,
+      });
+    }
+
     const updated = await ctx.db.get("payments", payment._id);
     return {
       ok: true as const,
@@ -789,7 +796,7 @@ export const getBookingForMidtransInternal = internalQuery({
       learnerName: v.string(),
       learnerEmail: v.string(),
       tutorName: v.string(),
-      courseName: stringOrFallbackValidator(),
+      courseName: v.string(),
       topic: v.string(),
       amount: v.number(),
       status: v.string(),
@@ -845,10 +852,6 @@ export const getBookingForMidtransInternal = internalQuery({
     };
   },
 });
-
-function stringOrFallbackValidator() {
-  return v.string();
-}
 
 export const attachMidtransSnapInternal = internalMutation({
   args: {
@@ -942,7 +945,15 @@ export const handleMidtransWebhookInternal = internalMutation({
         return { handled: true, idempotent: true, status: "refund_required" };
       }
 
-      const conflicted = await hasOtherActiveConflict(ctx, booking);
+      const conflicted = await hasTutorScheduleConflict(ctx, {
+        tutorId: booking.tutorId,
+        startAt: booking.startAt,
+        durationMinutes: booking.durationMinutes,
+        sessionCount: booking.sessionCount,
+        completedSessionsCount: booking.completedSessionsCount,
+        status: booking.status,
+        excludeBookingAppId: booking.appId,
+      });
       if (booking.status !== "accepted" || conflicted) {
         await ctx.db.patch("payments", payment._id, {
           status: "refunded",

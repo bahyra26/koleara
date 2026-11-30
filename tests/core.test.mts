@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import {
   formatIdr,
+  formatShortName,
   formatWibClockTime,
   parseWibDateTimeLocal,
   resolveNextSlotTimestampWib,
@@ -57,6 +58,7 @@ import {
   getBookingForMidtransInternal,
   getCheckoutByBooking,
   handleMidtransWebhookInternal,
+  simulateVerification,
   submitDemoProof,
 } from "@/convex/payments";
 import {
@@ -65,6 +67,7 @@ import {
   createDirectBooking,
   disputeSession,
   getBookingById,
+  getSessionDetail,
   markTutorDone,
   updateMeetingLink,
 } from "@/convex/bookings";
@@ -72,10 +75,20 @@ import {
   createPayoutBatch,
   listDisputedBookings,
   listReadyPayouts,
+  rejectTutorApplication,
   resolveDispute,
 } from "@/convex/admin";
-import { ensureSeeded } from "@/convex/seed";
-import { upsertTutorAvailabilitySlots } from "@/convex/tutors";
+import { ensureSeeded, resetDemoData } from "@/convex/seed";
+import {
+  submitApplication,
+  upsertTutorAvailabilitySlots,
+} from "@/convex/tutors";
+import {
+  getOrCreateConversation,
+  listConversations,
+  markRead,
+  sendMessage,
+} from "@/convex/chat";
 
 beforeEach(() => {
   resetDemoStore();
@@ -1568,7 +1581,7 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
         topics: ["Integral"],
         hourlyRate: 45000,
         verified: true,
-        slots: ["Rabu 19:00 WIB"],
+        slots: ["Rabu 19:00 WIB", "Sabtu 10:00 WIB"],
       });
       await ctx.db.insert("bookings", {
         appId: "bk-secret-1",
@@ -2048,7 +2061,7 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
         topics: ["Limit & Kekontinuan"],
         hourlyRate: 45000,
         verified: true,
-        slots: ["Rabu 19:00 WIB"],
+        slots: ["Rabu 19:00 WIB", "Sabtu 10:00 WIB"],
       });
 
       process.env.KOLEARA_ALLOW_DEMO_OTP = "true";
@@ -2082,8 +2095,24 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
       const tokenB = loginB.data!.sessionToken;
       const tokenTutor = loginTutor.data!.sessionToken;
 
-      // 2. 4-week package locks Weeks 1..4 against conflicting bookings on Week 3
-      const week1Start = Date.now() + 2 * 86_400_000;
+      // 2. 4-week package validates tutor schedule & locks Weeks 1..4 against conflicting bookings on Week 3
+      const unlistedSlot = resolveNextSlotTimestampWib("Mon 03:00")!;
+      const offScheduleRes = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(createDirectBooking, ctx, {
+        sessionToken: tokenA,
+        actorUserId: "user-learner-a",
+        tutorId: "tutor-x",
+        courseId: "course-kalkulus-1",
+        topic: "Limit & Kekontinuan",
+        startAt: unlistedSlot,
+        sessionCount: 1,
+      });
+      assert.equal(offScheduleRes.ok, false);
+      assert.equal(offScheduleRes.code, "INVALID_INPUT");
+
+      const week1Start = resolveNextSlotTimestampWib("Wed 19:00")!;
       const pkgCreated = await invokeConvex<
         Record<string, unknown>,
         { ok: boolean; data?: { id: string } }
@@ -2160,7 +2189,7 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
       assert.equal(proof1.ok, true);
 
       // Another booking attempting to reuse the same proofStorageId is blocked
-      const nonConflictStart = week1Start + 4 * 86_400_000;
+      const nonConflictStart = resolveNextSlotTimestampWib("Sat 10:00")!;
       const otherBooking = await invokeConvex<
         Record<string, unknown>,
         { ok: boolean; data?: { id: string } }
@@ -2345,6 +2374,406 @@ describe("Convex security hardening, session expiry, multi-session escrow, Midtr
         false
       );
       assert.equal(patchedTutor?.completedSessions, 7);
+    } finally {
+      if (prevAllowDemo === undefined) delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+      else process.env.KOLEARA_ALLOW_DEMO_OTP = prevAllowDemo;
+      if (prevAdminKey === undefined) delete process.env.KOLEARA_ADMIN_KEY;
+      else process.env.KOLEARA_ADMIN_KEY = prevAdminKey;
+    }
+  });
+
+  it("enforces word-cut short names, prod reset block, query adminKey rejection, mutation lockout, proof redaction, QRIS deadline/reschedule, premature review guard, and O(1) unread counts", async () => {
+    assert.equal(
+      formatShortName("Rayyan Ahmad Bahy Rachmandika"),
+      "Rayyan Ahmad"
+    );
+    assert.equal(formatShortName("Bima"), "Bima");
+    assert.equal(
+      formatShortName("Christopherus Alexander Wijaya"),
+      "Christopherus"
+    );
+
+    const prevAllowDemo = process.env.KOLEARA_ALLOW_DEMO_OTP;
+    const prevAdminKey = process.env.KOLEARA_ADMIN_KEY;
+    delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+    process.env.KOLEARA_ADMIN_KEY = "rahasia-admin-koleara";
+
+    try {
+      const { ctx, scheduledJobs } = createMockConvexCtx();
+      await invokeConvex(ensureSeeded, ctx, {});
+
+      // 1. resetDemoData blocked in production even with valid adminKey
+      const blockedReset = await invokeConvex<
+        Record<string, unknown>,
+        { reset: boolean }
+      >(resetDemoData, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(blockedReset.reset, false);
+
+      // Setup learner & tutor
+      await ctx.db.insert("users", {
+        appId: "user-l1",
+        email: "5025261001@student.its.ac.id",
+        name: "Rayyan Ahmad Bahy Rachmandika",
+        role: "learner",
+        whatsapp: "62811999888",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("users", {
+        appId: "user-t1",
+        email: "5025231099@student.its.ac.id",
+        name: "Nadia Putri",
+        role: "tutor",
+        whatsapp: "62811777666",
+        createdAt: 1_700_000_000_000,
+      });
+      await ctx.db.insert("tutors", {
+        appId: "tutor-t1",
+        userId: "user-t1",
+        name: "Nadia Putri",
+        department: "Matematika",
+        cohort: 2023,
+        bio: "Asisten dosen Kalkulus 1 ITS untuk persiapan ETS dan EAS.",
+        courseIds: ["course-kalkulus-1"],
+        topics: ["Limit & Kekontinuan"],
+        hourlyRate: 45000,
+        verified: true,
+        slots: ["Rabu 19:00 WIB"],
+      });
+
+      process.env.KOLEARA_ALLOW_DEMO_OTP = "true";
+      const lLogin = await invokeConvex<
+        Record<string, unknown>,
+        { data?: { sessionToken: string } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025261001@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      const tLogin = await invokeConvex<
+        Record<string, unknown>,
+        { data?: { sessionToken: string } }
+      >(verifyEmailOtp, ctx, {
+        email: "5025231099@student.its.ac.id",
+        otp: "123456",
+        mode: "login",
+      });
+      delete process.env.KOLEARA_ALLOW_DEMO_OTP;
+
+      const learnerToken = lLogin.data!.sessionToken;
+      const tutorToken = tLogin.data!.sessionToken;
+
+      const adminLogin = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { sessionToken: string } }
+      >(loginAdminWithKey, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(adminLogin.ok, true);
+      const adminToken = adminLogin.data!.sessionToken;
+
+      // 2. Read-only QueryCtx rejects raw adminKey (no brute-force surface) while sessionToken succeeds
+      const readOnlyQueryCtx = {
+        db: {
+          query: ctx.db.query,
+          get: ctx.db.get,
+          system: ctx.db.system,
+        },
+        storage: ctx.storage,
+      };
+      await ctx.db.insert("bookings", {
+        appId: "bk-ready-ro",
+        conversationId: "conv-ro",
+        learnerId: "user-l1",
+        tutorId: "tutor-t1",
+        courseId: "course-kalkulus-1",
+        topic: "Limit & Kekontinuan",
+        startAt: Date.now() - 86_400_000,
+        durationMinutes: 60,
+        price: 45000,
+        status: "completed",
+        escrowStatus: "ready_for_payout",
+        createdAt: Date.now() - 90_000_000,
+      });
+
+      const roWithRawKey = await invokeConvex<
+        Record<string, unknown>,
+        Array<unknown>
+      >(listReadyPayouts, readOnlyQueryCtx, {
+        adminKey: "rahasia-admin-koleara",
+      });
+      assert.equal(roWithRawKey.length, 0);
+
+      const roWithSession = await invokeConvex<
+        Record<string, unknown>,
+        Array<{ tutorId: string }>
+      >(listReadyPayouts, readOnlyQueryCtx, {
+        sessionToken: adminToken,
+      });
+      assert.equal(roWithSession.length, 1);
+
+      // 3. Peer tutor cannot see learner payment proofUrl/proofStorageId, and cross-table proof reuse is blocked
+      const receiptBlobId = await ctx.db.insert("_storage", {
+        sha256: "receipt-1",
+        size: 80_000,
+        contentType: "image/png",
+      });
+      const futureSlot = resolveNextSlotTimestampWib("Wed 19:00")!;
+      const directBk = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { id: string } }
+      >(createDirectBooking, ctx, {
+        sessionToken: learnerToken,
+        actorUserId: "user-l1",
+        tutorId: "tutor-t1",
+        courseId: "course-kalkulus-1",
+        topic: "Limit & Kekontinuan",
+        startAt: futureSlot,
+        sessionCount: 1,
+      });
+      assert.equal(directBk.ok, true);
+      const bkId = directBk.data!.id;
+
+      const proofSub = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(submitDemoProof, ctx, {
+        sessionToken: learnerToken,
+        bookingId: bkId,
+        actorUserId: "user-l1",
+        proofName: "qris-bca.png",
+        proofStorageId: receiptBlobId,
+      });
+      assert.equal(proofSub.ok, true);
+
+      // Tutor application in prod requires proofStorageId and rejects cross-table reuse of receiptBlobId
+      const missingProofApp = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(submitApplication, ctx, {
+        sessionToken: learnerToken,
+        userId: "user-l1",
+        name: "Rayyan Ahmad",
+        courseIds: ["course-kalkulus-1"],
+        topics: ["Limit & Kekontinuan"],
+        bio: "Experienced peer tutor for Calculus 1 problem sets.",
+        hourlyRate: 40000,
+        slots: ["Senin 19:00 WIB"],
+      });
+      assert.equal(missingProofApp.ok, false);
+      assert.equal(missingProofApp.code, "INVALID_INPUT");
+
+      const crossTableReuseApp = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(submitApplication, ctx, {
+        sessionToken: learnerToken,
+        userId: "user-l1",
+        name: "Rayyan Ahmad",
+        courseIds: ["course-kalkulus-1"],
+        topics: ["Limit & Kekontinuan"],
+        bio: "Experienced peer tutor for Calculus 1 problem sets.",
+        hourlyRate: 40000,
+        slots: ["Senin 19:00 WIB"],
+        proofStorageId: receiptBlobId,
+      });
+      assert.equal(crossTableReuseApp.ok, false);
+      assert.equal(crossTableReuseApp.code, "DUPLICATE_PROOF_FILE");
+
+      // 4. Rejecting QRIS proof reschedules expiry; approving unlocks meeting link while redacting proof from tutor
+      const jobsBeforeReject = scheduledJobs.length;
+      const rejectedVerify = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(simulateVerification, ctx, {
+        bookingId: bkId,
+        decision: "reject",
+        rejectionReason: "Screenshot blurry",
+        sessionToken: adminToken,
+      });
+      assert.equal(rejectedVerify.ok, true);
+      assert.equal(scheduledJobs.length, jobsBeforeReject + 1);
+
+      // Re-submit same receipt on the SAME booking (allowed via allowSameDoc) & approve
+      const resubmitted = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(submitDemoProof, ctx, {
+        sessionToken: learnerToken,
+        bookingId: bkId,
+        actorUserId: "user-l1",
+        proofName: "qris-bca-clear.png",
+        proofStorageId: receiptBlobId,
+      });
+      assert.equal(resubmitted.ok, true);
+
+      const approvedVerify = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(simulateVerification, ctx, {
+        bookingId: bkId,
+        decision: "approve",
+        sessionToken: adminToken,
+      });
+      assert.equal(approvedVerify.ok, true);
+
+      const tutorDetail = await invokeConvex<
+        Record<string, unknown>,
+        {
+          payment: { proofUrl?: string; proofStorageId?: string; proofName?: string } | null;
+        } | null
+      >(getSessionDetail, ctx, {
+        bookingId: bkId,
+        sessionToken: tutorToken,
+      });
+      assert.equal(tutorDetail?.payment?.proofUrl, undefined);
+      assert.equal(tutorDetail?.payment?.proofStorageId, undefined);
+      assert.equal(tutorDetail?.payment?.proofName, undefined);
+
+      const learnerDetail = await invokeConvex<
+        Record<string, unknown>,
+        { payment: { proofUrl?: string } | null } | null
+      >(getSessionDetail, ctx, {
+        bookingId: bkId,
+        sessionToken: learnerToken,
+      });
+      assert.match(learnerDetail?.payment?.proofUrl ?? "", /convex-storage\.test/);
+
+      // 5. Premature confirmAndReviewSession before startAt is blocked with SESSION_NOT_STARTED
+      const prematureConfirm = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(confirmAndReviewSession, ctx, {
+        bookingId: bkId,
+        clarityRating: 5,
+        pacingRating: 5,
+        sessionToken: learnerToken,
+      });
+      assert.equal(prematureConfirm.ok, false);
+      assert.equal(prematureConfirm.code, "SESSION_NOT_STARTED");
+
+      // 6. Expired paymentDeadlineAt blocks submitDemoProof with OFFER_EXPIRED
+      await ctx.db.insert("bookings", {
+        appId: "bk-past-deadline",
+        conversationId: "conv-ro",
+        learnerId: "user-l1",
+        tutorId: "tutor-t1",
+        courseId: "course-kalkulus-1",
+        topic: "Limit & Kekontinuan",
+        startAt: Date.now() + 86_400_000,
+        paymentDeadlineAt: Date.now() - 60_000,
+        durationMinutes: 60,
+        price: 45000,
+        status: "accepted",
+        escrowStatus: "none",
+        createdAt: Date.now() - 3_600_000,
+      });
+      const lateProof = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(submitDemoProof, ctx, {
+        sessionToken: learnerToken,
+        bookingId: "bk-past-deadline",
+        actorUserId: "user-l1",
+        proofName: "late.png",
+      });
+      assert.equal(lateProof.ok, false);
+      assert.equal(lateProof.code, "OFFER_EXPIRED");
+
+      // 7. Denormalized O(1) unreadCount & lastMessage in listConversations + disputed pilot metrics
+      const convRes = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; data?: { id: string } }
+      >(getOrCreateConversation, ctx, {
+        sessionToken: learnerToken,
+        learnerId: "user-l1",
+        tutorId: "tutor-t1",
+      });
+      const convId = convRes.data!.id;
+
+      await invokeConvex(sendMessage, ctx, {
+        sessionToken: learnerToken,
+        conversationId: convId,
+        senderId: "user-l1",
+        content: "Halo Kak Nadia, apakah slot Rabu tersedia?",
+      });
+
+      const tutorConvsUnread = await invokeConvex<
+        Record<string, unknown>,
+        Array<{ conversation: { id: string }; unreadCount: number; lastMessage: { content?: string } | null }>
+      >(listConversations, ctx, {
+        userId: "user-t1",
+        sessionToken: tutorToken,
+      });
+      const targetConv = tutorConvsUnread.find((c) => c.conversation.id === convId);
+      assert.equal(targetConv?.unreadCount, 1);
+      assert.equal(
+        targetConv?.lastMessage?.content,
+        "Halo Kak Nadia, apakah slot Rabu tersedia?"
+      );
+
+      await invokeConvex(markRead, ctx, {
+        sessionToken: tutorToken,
+        conversationId: convId,
+        readerId: "user-t1",
+      });
+      const tutorConvsRead = await invokeConvex<
+        Record<string, unknown>,
+        Array<{ conversation: { id: string }; unreadCount: number }>
+      >(listConversations, ctx, {
+        userId: "user-t1",
+        sessionToken: tutorToken,
+      });
+      assert.equal(
+        tutorConvsRead.find((c) => c.conversation.id === convId)?.unreadCount,
+        0
+      );
+
+      const metrics = computePilotMetrics({
+        users: [{ id: "user-l1", role: "learner" }],
+        verifiedTutors: [{ rating: 4.9 }],
+        pendingApplicationsCount: 0,
+        conversationsCount: 1,
+        messagesCount: 1,
+        bookings: [
+          { status: "disputed", price: 45000, escrowStatus: "held" },
+        ],
+      });
+      assert.equal(metrics.acceptedOrPaidBookings, 1);
+      assert.equal(metrics.paidBookings, 1);
+      assert.equal(metrics.totalRevenueIdr, 45000);
+
+      // 8. Empty adminKey calls do NOT burn lockout attempts, whereas 5 wrong adminKey attempts lock out loginAdminWithKey
+      for (let i = 1; i <= 6; i += 1) {
+        const emptyMut = await invokeConvex<
+          Record<string, unknown>,
+          { rejected: boolean; unauthorized?: boolean }
+        >(rejectTutorApplication, ctx, {
+          applicationId: "app-nonexistent",
+        });
+        assert.equal(emptyMut.rejected, false);
+        assert.equal(emptyMut.unauthorized, true);
+      }
+      const stillAllowedAdmin = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean }
+      >(loginAdminWithKey, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(stillAllowedAdmin.ok, true);
+
+      for (let i = 1; i <= 5; i += 1) {
+        const wrongMut = await invokeConvex<
+          Record<string, unknown>,
+          { rejected: boolean; unauthorized?: boolean }
+        >(rejectTutorApplication, ctx, {
+          applicationId: "app-nonexistent",
+          adminKey: `wrong-mut-${i}`,
+        });
+        assert.equal(wrongMut.rejected, false);
+        assert.equal(wrongMut.unauthorized, true);
+      }
+      const lockedAfterMut = await invokeConvex<
+        Record<string, unknown>,
+        { ok: boolean; code?: string }
+      >(loginAdminWithKey, ctx, { adminKey: "rahasia-admin-koleara" });
+      assert.equal(lockedAfterMut.ok, false);
+      assert.equal(lockedAfterMut.code, "RATE_LIMITED");
     } finally {
       if (prevAllowDemo === undefined) delete process.env.KOLEARA_ALLOW_DEMO_OTP;
       else process.env.KOLEARA_ALLOW_DEMO_OTP = prevAllowDemo;

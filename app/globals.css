@@ -91,7 +91,7 @@ textarea:disabled,
   }
 }
 
-/* Unified desktop header scale across all pages so navigation never jumps in size */
+/* Unified large desktop header scale across guest and authenticated states (0px layout shift) */
 @media (min-width: 1024px) {
   body {
     --u: clamp(0.71px, calc(100vw / 1440), 1px);
@@ -112,47 +112,30 @@ textarea:disabled,
     height: calc(104 * var(--u));
   }
 
+  .site-navigation {
+    gap: calc(54 * var(--u));
+  }
+
   [data-site-header][data-auth="guest"] .site-navigation {
-    gap: calc(78 * var(--u));
+    gap: calc(74 * var(--u));
   }
 
-  @media (min-width: 1400px) and (min-height: 900px) {
-    [data-site-header][data-auth="guest"] .site-navigation {
-      position: absolute;
-      left: calc(50% - calc(311 * var(--u)));
-    }
+  .site-navigation > a:not([data-admin-pill]) {
+    font-size: max(16px, calc(22 * var(--u)));
   }
 
-  [data-site-header][data-auth="guest"] .site-navigation > a {
+  [data-site-header][data-auth="guest"] .site-navigation > a:not([data-admin-pill]) {
     font-size: max(16px, calc(24 * var(--u)));
   }
 
-  [data-site-header][data-auth="guest"] .site-navigation > a[aria-current="page"]::after {
+  .site-navigation > a[aria-current="page"]:not([data-admin-pill])::after {
     bottom: -1px;
     width: calc(53 * var(--u));
     height: 2px;
   }
 
-  [data-site-header][data-auth="authenticated"] .site-header-inner {
-    padding-top: 20px;
-    padding-bottom: 12px;
-  }
-
-  [data-site-header][data-auth="authenticated"] .site-logo {
-    height: 58px;
-  }
-
-  [data-site-header][data-auth="authenticated"] .site-navigation {
-    position: static;
-    gap: clamp(18px, 2.2vw, 34px);
-  }
-
-  [data-site-header][data-auth="authenticated"] .site-navigation > a {
-    font-size: 15.5px;
-  }
-
   .site-auth {
-    gap: 14px;
+    gap: calc(18 * var(--u));
   }
 
   .site-login,
@@ -160,9 +143,23 @@ textarea:disabled,
     font-size: max(16px, calc(24 * var(--u)));
   }
 
-  .site-signup {
+  .site-chat-link {
+    font-size: max(16px, calc(22 * var(--u)));
+  }
+
+  .site-user-link {
+    font-size: max(14px, calc(17 * var(--u)));
+  }
+
+  .site-signup,
+  .site-logout {
     min-height: max(46px, calc(64 * var(--u)));
-    padding: calc(8 * var(--u)) calc(42 * var(--u));
+    padding: calc(8 * var(--u)) calc(38 * var(--u));
     border-radius: calc(17 * var(--u));
+  }
+
+  .site-logout {
+    font-size: max(16px, calc(22 * var(--u)));
+    padding-inline: calc(32 * var(--u));
   }
 }

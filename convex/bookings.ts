@@ -16,6 +16,13 @@ import {
   resolveActorUser,
 } from "./lib/auth";
 import {
+  ACTIVE_LOCK_STATUSES,
+  expandBookingSlotWindows,
+  hasTutorScheduleConflict,
+  matchesTutorAvailableSlot,
+  WEEK_MS,
+} from "./lib/schedule";
+import {
   difficultyTierValidator,
   meetingModeValidator,
 } from "./schema";
@@ -39,38 +46,6 @@ import {
   AUTO_COMPLETE_AFTER_TUTOR_DONE_MS,
   computePaymentDeadline,
 } from "../lib/validators";
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-const ACTIVE_LOCK_STATUSES = new Set([
-  "accepted",
-  "paid",
-  "tutor_marked_done",
-  "disputed",
-  "completed",
-]);
-
-function expandBookingSlotWindows(row: {
-  startAt: number;
-  durationMinutes: number;
-  sessionCount?: number;
-  completedSessionsCount?: number;
-  status: string;
-}): Array<{ startAt: number; endAt: number }> {
-  const durMs = row.durationMinutes * 60_000;
-  if (row.status === "completed") {
-    return [{ startAt: row.startAt, endAt: row.startAt + durMs }];
-  }
-  const total = row.sessionCount ?? 1;
-  const done = row.completedSessionsCount ?? 0;
-  const remaining = Math.max(1, total - done);
-  const windows: Array<{ startAt: number; endAt: number }> = [];
-  for (let k = 0; k < remaining; k += 1) {
-    const s = row.startAt + k * WEEK_MS;
-    windows.push({ startAt: s, endAt: s + durMs });
-  }
-  return windows;
-}
 
 function mapBookingDoc(
   row: Doc<"bookings">,
@@ -109,52 +84,6 @@ function mapBookingDoc(
     cancelledBy: row.cancelledBy,
     createdAt: row.createdAt,
   };
-}
-
-async function hasTutorScheduleConflict(
-  ctx: MutationCtx,
-  params: {
-    tutorId: string;
-    startAt: number;
-    durationMinutes: number;
-    sessionCount?: number;
-    excludeBookingAppId?: string;
-  },
-): Promise<boolean> {
-  const count = params.sessionCount ?? 1;
-  const candidateWindows = expandBookingSlotWindows({
-    startAt: params.startAt,
-    durationMinutes: params.durationMinutes,
-    sessionCount: count,
-    completedSessionsCount: 0,
-    status: "accepted",
-  });
-  const windowStart = params.startAt - 3 * WEEK_MS - 60 * 60_000;
-  const windowEnd =
-    params.startAt + (count - 1) * WEEK_MS + params.durationMinutes * 60_000;
-
-  const tutorBookings = await ctx.db
-    .query("bookings")
-    .withIndex("by_tutorId_and_startAt", (q) =>
-      q
-        .eq("tutorId", params.tutorId)
-        .gt("startAt", windowStart)
-        .lt("startAt", windowEnd),
-    )
-    .take(100);
-
-  return tutorBookings.some((other) => {
-    if (params.excludeBookingAppId && other.appId === params.excludeBookingAppId) {
-      return false;
-    }
-    if (!ACTIVE_LOCK_STATUSES.has(other.status)) return false;
-    const otherWindows = expandBookingSlotWindows(other);
-    return candidateWindows.some((cand) =>
-      otherWindows.some(
-        (ow) => cand.startAt < ow.endAt && ow.startAt < cand.endAt,
-      ),
-    );
-  });
 }
 
 async function advanceSessionProgress(
@@ -319,9 +248,13 @@ export const getSessionDetail = query({
           .first()
       : null;
 
-    const proofUrl = paymentRow?.proofStorageId
-      ? ((await ctx.storage.getUrl(paymentRow.proofStorageId)) ?? undefined)
-      : undefined;
+    const includeProof =
+      admin.authorized || Boolean(actor && actor.appId === booking.learnerId);
+
+    const proofUrl =
+      includeProof && paymentRow?.proofStorageId
+        ? ((await ctx.storage.getUrl(paymentRow.proofStorageId)) ?? undefined)
+        : undefined;
 
     return {
       booking: mapBookingDoc(booking, { revealMeetingLink: revealContact }),
@@ -332,8 +265,8 @@ export const getSessionDetail = query({
             amount: paymentRow.amount,
             status: paymentRow.status,
             paymentMethod: paymentRow.paymentMethod,
-            proofName: paymentRow.proofName,
-            proofStorageId: paymentRow.proofStorageId,
+            proofName: includeProof ? paymentRow.proofName : undefined,
+            proofStorageId: includeProof ? paymentRow.proofStorageId : undefined,
             proofUrl,
             midtransOrderId: paymentRow.midtransOrderId,
             midtransTransactionId: paymentRow.midtransTransactionId,
@@ -613,6 +546,8 @@ export const requestSession = mutation({
         learnerId: learner.appId,
         tutorId: tutor.appId,
         lastMessageAt: now,
+        unreadByLearner: 0,
+        unreadByTutor: 0,
       });
     }
 
@@ -1352,6 +1287,14 @@ export const confirmAndReviewSession = mutation({
       };
     }
 
+    if (booking.status !== "completed" && now < booking.startAt) {
+      return {
+        ok: false as const,
+        code: "SESSION_NOT_STARTED",
+        error: "Cannot confirm session completion before its scheduled start time.",
+      };
+    }
+
     const existingReview = await ctx.db
       .query("sessionReviews")
       .withIndex("by_bookingId", (q) => q.eq("bookingId", booking.appId))
@@ -1710,6 +1653,13 @@ export const createOffer = mutation({
 
     await ctx.db.patch("conversations", conversation._id, {
       lastMessageAt: now,
+      lastMessageId: messageAppId,
+      lastMessageSenderId: actor.appId,
+      lastMessageType: "offer",
+      lastMessageContent: undefined,
+      lastMessageBookingId: bookingAppId,
+      unreadByLearner: (conversation.unreadByLearner ?? 0) + 1,
+      unreadByTutor: conversation.unreadByTutor ?? 0,
     });
 
     const created: Doc<"bookings"> | null = await ctx.db.get("bookings", insertedId);
@@ -1841,6 +1791,26 @@ export const createDirectBooking = mutation({
       };
     }
 
+    const activeAvailabilitySlots = await ctx.db
+      .query("availabilitySlots")
+      .withIndex("by_tutorId_and_isActive", (q) =>
+        q.eq("tutorId", tutor.appId).eq("isActive", true),
+      )
+      .take(50);
+    if (
+      !matchesTutorAvailableSlot(
+        args.startAt,
+        { id: tutor.appId, slots: tutor.slots },
+        activeAvailabilitySlots,
+      )
+    ) {
+      return {
+        ok: false as const,
+        code: "INVALID_INPUT",
+        error: "Selected time is not in this tutor's available weekly schedule.",
+      };
+    }
+
     const price = tutor.hourlyRate * args.sessionCount;
     if (
       !Number.isSafeInteger(price) ||
@@ -1936,6 +1906,8 @@ export const createDirectBooking = mutation({
         learnerId: learner.appId,
         tutorId: tutor.appId,
         lastMessageAt: now,
+        unreadByLearner: 0,
+        unreadByTutor: 0,
       });
     }
 

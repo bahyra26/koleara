@@ -21,6 +21,7 @@ import {
   resolveActorUser,
   resolveSessionUser,
   SESSION_TTL_MS,
+  verifyAdminKeyWithLockout,
 } from "./lib/auth";
 import {
   buildOtpEmailHtml,
@@ -225,13 +226,25 @@ export const createOtpChallengeInternal = internalMutation({
     }
 
     const now = Date.now();
-    const [recent, recentGlobal] = await Promise.all([
+    const otpRateShards = 8;
+    const maxPerShard = Math.ceil(OTP_GLOBAL_MAX_PER_MINUTE / otpRateShards);
+    const minuteBucket = Math.floor(now / OTP_COOLDOWN_MS);
+    let emailHash = 0;
+    for (let i = 0; i < normalized.length; i += 1) {
+      emailHash = (emailHash * 31 + normalized.charCodeAt(i)) >>> 0;
+    }
+    const shardKey = `otp-rate-shard-${minuteBucket}-${emailHash % otpRateShards}@student.its.ac.id`;
+
+    const [recent, shardDoc] = await Promise.all([
       ctx.db
         .query("otpChallenges")
         .withIndex("by_email_and_createdAt", (q) => q.eq("email", normalized))
         .order("desc")
         .first(),
-      ctx.db.query("otpChallenges").order("desc").take(OTP_GLOBAL_MAX_PER_MINUTE),
+      ctx.db
+        .query("otpChallenges")
+        .withIndex("by_email_and_createdAt", (q) => q.eq("email", shardKey))
+        .first(),
     ]);
 
     if (recent && now - recent.createdAt < OTP_COOLDOWN_MS && !recent.consumedAt) {
@@ -243,13 +256,28 @@ export const createOtpChallengeInternal = internalMutation({
       };
     }
 
-    const oldestInWindow = recentGlobal[OTP_GLOBAL_MAX_PER_MINUTE - 1];
-    if (oldestInWindow && now - oldestInWindow.createdAt < OTP_COOLDOWN_MS) {
+    if ((shardDoc?.attempts ?? 0) >= maxPerShard) {
       return {
         ok: false as const,
         code: "RATE_LIMITED",
         error: "Too many OTP requests right now. Please try again in a minute.",
       };
+    }
+
+    if (shardDoc) {
+      await ctx.db.patch("otpChallenges", shardDoc._id, {
+        attempts: shardDoc.attempts + 1,
+      });
+    } else {
+      await ctx.db.insert("otpChallenges", {
+        email: shardKey,
+        codeHash: "otp-rate-shard",
+        mode: "login",
+        expiresAt: (minuteBucket + 2) * OTP_COOLDOWN_MS,
+        attempts: 1,
+        consumedAt: now,
+        createdAt: now,
+      });
     }
 
     const codeHash = await sha256Hex(`${normalized}:${args.code}`);
@@ -603,60 +631,23 @@ export const loginAdminWithKey = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const expectedKey = env.KOLEARA_ADMIN_KEY?.trim();
-    const lockoutBucketEmail = "admin-key-lockout@student.its.ac.id";
 
     if (expectedKey) {
-      const recentAttempt = await ctx.db
-        .query("otpChallenges")
-        .withIndex("by_email_and_createdAt", (q) =>
-          q.eq("email", lockoutBucketEmail),
-        )
-        .order("desc")
-        .first();
-
-      const activeLockWindow =
-        recentAttempt &&
-        !recentAttempt.consumedAt &&
-        recentAttempt.expiresAt > now
-          ? recentAttempt
-          : null;
-
-      if (activeLockWindow && activeLockWindow.attempts >= OTP_MAX_ATTEMPTS) {
-        return {
-          ok: false as const,
-          code: "RATE_LIMITED",
-          error:
-            "Too many failed admin key attempts. Please wait 10 minutes before trying again.",
-        };
-      }
-
-      const provided = args.adminKey?.trim() ?? "";
-      if (!provided || !constantTimeStringEqual(provided, expectedKey)) {
-        if (activeLockWindow) {
-          await ctx.db.patch("otpChallenges", activeLockWindow._id, {
-            attempts: activeLockWindow.attempts + 1,
-          });
-        } else {
-          await ctx.db.insert("otpChallenges", {
-            email: lockoutBucketEmail,
-            codeHash: "admin-key-lockout",
-            mode: "login",
-            expiresAt: now + OTP_TTL_MS,
-            attempts: 1,
-            createdAt: now,
-          });
+      const keyCheck = await verifyAdminKeyWithLockout(ctx, args.adminKey, now);
+      if (!keyCheck.ok) {
+        if (keyCheck.locked) {
+          return {
+            ok: false as const,
+            code: "RATE_LIMITED",
+            error:
+              "Too many failed admin key attempts. Please wait 10 minutes before trying again.",
+          };
         }
         return {
           ok: false as const,
           code: "UNAUTHORIZED",
           error: "Invalid admin access key (KOLEARA_ADMIN_KEY).",
         };
-      }
-
-      if (activeLockWindow) {
-        await ctx.db.patch("otpChallenges", activeLockWindow._id, {
-          consumedAt: now,
-        });
       }
     } else if (!isDemoFallbackAllowed()) {
       return {

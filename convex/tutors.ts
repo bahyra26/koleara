@@ -1,7 +1,15 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { generateAppId, mapTutorDoc, resolveActorUser } from "./lib/auth";
-import { validateStoredUpload } from "./lib/storageValidation";
+import {
+  generateAppId,
+  isDemoFallbackAllowed,
+  mapTutorDoc,
+  resolveActorUser,
+} from "./lib/auth";
+import {
+  isStorageIdAlreadyReferenced,
+  validateStoredUpload,
+} from "./lib/storageValidation";
 import { rankVerifiedTutors } from "./matching";
 import { languageValidator, tutorLocationValidator } from "./schema";
 import {
@@ -450,10 +458,32 @@ export const submitApplication = mutation({
       };
     }
 
+    if (!args.proofStorageId && !isDemoFallbackAllowed()) {
+      return {
+        ok: false as const,
+        code: "INVALID_INPUT",
+        error: "Academic credential proof (KHS/transcript) is required.",
+      };
+    }
+
+    const appId = args.appId ?? generateAppId("app-tutor", now);
+
     if (args.proofStorageId) {
       const check = await validateStoredUpload(ctx, args.proofStorageId, "proof");
       if (!check.ok) {
         return check;
+      }
+      const reused = await isStorageIdAlreadyReferenced(
+        ctx,
+        args.proofStorageId,
+        { table: "tutorApplications", appId },
+      );
+      if (reused) {
+        return {
+          ok: false as const,
+          code: "DUPLICATE_PROOF_FILE",
+          error: "This credential file is already linked to another record.",
+        };
       }
     }
 
@@ -466,8 +496,6 @@ export const submitApplication = mutation({
         error: "One or more selected courses are not in the catalog.",
       };
     }
-
-    const appId = args.appId ?? generateAppId("app-tutor", now);
 
     const existing = await ctx.db
       .query("tutorApplications")
