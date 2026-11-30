@@ -498,13 +498,66 @@ export default function AdminConsolePage() {
                       </p>
                     ) : null}
                   </div>
-                  <Link
-                    href={`/pembayaran/${pay.bookingId}`}
-                    className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
-                  >
-                    Open Checkout
-                  </Link>
+                  <div className="flex flex-wrap items-center justify-end gap-3">
+                    <Link
+                      href={`/sesi/${pay.bookingId}`}
+                      className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
+                    >
+                      Session Detail
+                    </Link>
+                    <Link
+                      href={`/pembayaran/${pay.bookingId}`}
+                      className="inline-flex min-h-11 items-center text-xs font-semibold text-[#285B7B] underline underline-offset-4"
+                    >
+                      Open Checkout
+                    </Link>
+                  </div>
                 </div>
+
+                <dl className="grid gap-3 rounded-xl border border-[#DCE6EC] bg-[#F5F9FC] p-3.5 text-xs sm:grid-cols-2">
+                  <div>
+                    <dt className="font-semibold text-[#4A5960]">
+                      Ordered By (Student)
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-[#263238]">
+                      {pay.learnerName ?? pay.learnerId ?? "Unknown student"}
+                      {pay.learnerNrp ? ` (NRP ${pay.learnerNrp})` : ""}
+                    </dd>
+                    {pay.learnerEmail ? (
+                      <dd className="text-[#4A5960]">{pay.learnerEmail}</dd>
+                    ) : null}
+                    {pay.learnerDepartment || pay.learnerWhatsapp ? (
+                      <dd className="text-[#4A5960]">
+                        {[
+                          pay.learnerDepartment,
+                          pay.learnerWhatsapp
+                            ? `WA: +${pay.learnerWhatsapp}`
+                            : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </dd>
+                    ) : null}
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-[#4A5960]">
+                      Tutor &amp; Session
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-[#263238]">
+                      {pay.tutorName ?? pay.tutorId ?? "Unknown tutor"}
+                      {pay.courseName ? ` · ${pay.courseName}` : ""}
+                    </dd>
+                    {pay.topic ? (
+                      <dd className="text-[#4A5960]">Topic: {pay.topic}</dd>
+                    ) : null}
+                    {pay.startAt ? (
+                      <dd className="text-[#4A5960] tabular-nums">
+                        {formatWibDateTime(pay.startAt)} ·{" "}
+                        {pay.sessionCount ?? 1} session(s)
+                      </dd>
+                    ) : null}
+                  </div>
+                </dl>
 
                 {pay.proofUrl ? (
                   <div className="overflow-hidden rounded-xl border border-[#CBD6DE] bg-[#F8FAFC] p-3">

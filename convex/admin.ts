@@ -358,13 +358,29 @@ export const rejectTutorApplication = mutation({
   },
 });
 
+const adminPendingPaymentValidator = paymentObjectValidator.extend({
+  learnerId: v.optional(v.string()),
+  learnerName: v.optional(v.string()),
+  learnerEmail: v.optional(v.string()),
+  learnerNrp: v.optional(v.string()),
+  learnerDepartment: v.optional(v.string()),
+  learnerWhatsapp: v.optional(v.string()),
+  tutorId: v.optional(v.string()),
+  tutorName: v.optional(v.string()),
+  courseName: v.optional(v.string()),
+  topic: v.optional(v.string()),
+  startAt: v.optional(v.number()),
+  sessionCount: v.optional(v.number()),
+  meetingMode: v.optional(v.string()),
+});
+
 export const listPendingPayments = query({
   args: {
     sessionToken: v.optional(v.string()),
     adminKey: v.optional(v.string()),
     nowMs: v.optional(v.number()),
   },
-  returns: v.array(paymentObjectValidator),
+  returns: v.array(adminPendingPaymentValidator),
   handler: async (ctx, args) => {
     const admin = await isAdminRequestAuthorized(ctx, {
       sessionToken: args.sessionToken,
@@ -380,9 +396,33 @@ export const listPendingPayments = query({
 
     return await Promise.all(
       rows.map(async (row) => {
-        const proofUrl = row.proofStorageId
-          ? ((await ctx.storage.getUrl(row.proofStorageId)) ?? undefined)
-          : undefined;
+        const [proofUrl, booking] = await Promise.all([
+          row.proofStorageId
+            ? ctx.storage.getUrl(row.proofStorageId)
+            : Promise.resolve(null),
+          ctx.db
+            .query("bookings")
+            .withIndex("by_appId", (q) => q.eq("appId", row.bookingId))
+            .first(),
+        ]);
+
+        const [learner, tutor, course] = booking
+          ? await Promise.all([
+              ctx.db
+                .query("users")
+                .withIndex("by_appId", (q) => q.eq("appId", booking.learnerId))
+                .first(),
+              ctx.db
+                .query("tutors")
+                .withIndex("by_appId", (q) => q.eq("appId", booking.tutorId))
+                .first(),
+              ctx.db
+                .query("courses")
+                .withIndex("by_appId", (q) => q.eq("appId", booking.courseId))
+                .first(),
+            ])
+          : [null, null, null];
+
         return {
           id: row.appId,
           bookingId: row.bookingId,
@@ -391,7 +431,7 @@ export const listPendingPayments = query({
           paymentMethod: row.paymentMethod,
           proofName: row.proofName,
           proofStorageId: row.proofStorageId,
-          proofUrl,
+          proofUrl: proofUrl ?? undefined,
           midtransOrderId: row.midtransOrderId,
           midtransTransactionId: row.midtransTransactionId,
           midtransSnapToken: row.midtransSnapToken,
@@ -401,6 +441,19 @@ export const listPendingPayments = query({
           paidAt: row.paidAt,
           refundedAt: row.refundedAt,
           rejectionReason: row.rejectionReason,
+          learnerId: booking?.learnerId,
+          learnerName: learner?.name,
+          learnerEmail: learner?.email,
+          learnerNrp: learner?.nrp,
+          learnerDepartment: learner?.department,
+          learnerWhatsapp: learner?.whatsapp,
+          tutorId: booking?.tutorId,
+          tutorName: tutor?.name,
+          courseName: course?.name,
+          topic: booking?.topic,
+          startAt: booking?.startAt,
+          sessionCount: booking?.sessionCount,
+          meetingMode: booking?.meetingMode,
         };
       }),
     );

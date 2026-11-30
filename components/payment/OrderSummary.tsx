@@ -26,7 +26,7 @@ function paymentStatusInfo(status: PaymentStatus): {
 }
 
 export function OrderSummary({ data }: OrderSummaryProps) {
-  const { booking, payment, tutor, course } = data;
+  const { booking, payment, tutor, learner, course } = data;
   const badge = paymentStatusInfo(payment.status);
 
   return (
@@ -42,6 +42,14 @@ export function OrderSummary({ data }: OrderSummaryProps) {
       </div>
 
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-xs text-[#4A5960]">Student</dt>
+          <dd className="font-medium text-[#263238]">
+            {learner.name}
+            {learner.nrp ? ` (NRP ${learner.nrp})` : ""}
+          </dd>
+          <dd className="text-xs text-[#4A5960]">{learner.email}</dd>
+        </div>
         <div>
           <dt className="text-xs text-[#4A5960]">Tutor</dt>
           <dd className="font-medium text-[#263238]">
